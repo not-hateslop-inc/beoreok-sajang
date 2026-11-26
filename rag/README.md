@@ -1,0 +1,38 @@
+# 버럭사장 자료 검색
+
+복제한 Notion 교육·운영 자료, Google Docs, 공개 실습 저장소 파일, 회계·채용 시트, 사내 일정을 한 인덱스에서 검색한다. 결과에는 근거 본문, 부서, 출처 ID, 원문 URL과 섹션 또는 행 위치가 포함된다.
+
+## 검색
+
+이미 인덱스가 있는 이 체크아웃의 저장소 루트에서 실행한다.
+
+```sh
+.rag-data/venv/bin/python -m rag.index stats
+.rag-data/venv/bin/python -m rag.index search '다음 주에 AI 워크숍을 하면 어떤 위험을 점검해야 할까?'
+.rag-data/venv/bin/python -m rag.index search 'Reranker 실습 노트북이 느렸다는 교육 피드백' --provider notion
+.rag-data/venv/bin/python -m rag.index search 'EVT-011 워크숍 비용' --provider google_sheets
+```
+
+앱에서는 한 실행 흐름에서 `SearchIndex`를 재사용할 수 있다.
+
+```python
+from rag.index import SearchIndex
+
+with SearchIndex() as index:
+    evidence = index.search("Reranker 실습을 다음 반기에 다시 써도 될까?", limit=6)
+    source = index.record(evidence[0]["source_id"]) if evidence else None
+```
+
+시트 검색 결과의 `source_id`를 `record`에 전달하면 단순 문자열 외에 셀 값, 수식, 행 위치를 확인할 수 있다. 재무 계산에는 이 구조화된 값을 사용한다.
+
+## 다시 만들기
+
+입력은 `.rag-data/raw/`와 `.rag-data/git/`의 수집 사본이다. 검색 코드는 SQLite FTS5와 로컬 다국어 임베딩을 결합한다. 임베딩은 문서 본문에 적용하며 코드·시트 행·일정은 키워드와 식별자로도 조회할 수 있다. [다국어 E5 모델](https://huggingface.co/intfloat/multilingual-e5-small)
+
+```sh
+uv venv .rag-data/venv
+uv pip install --python .rag-data/venv/bin/python -r rag/requirements.txt
+.rag-data/venv/bin/python -m rag.index build
+```
+
+첫 실행은 모델 파일을 내려받는다. 모델이 캐시에 있으면 `HF_HUB_OFFLINE=1`로 로컬에서 검색할 수 있다. 자료 사본, 인덱스, 모델, 가상환경은 `.rag-data/`에 둔다.
