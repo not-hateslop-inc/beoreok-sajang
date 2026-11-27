@@ -15,10 +15,13 @@ from pathlib import Path
 
 import numpy as np
 
+from .kure_embeddings import KURE_MODEL, KureEmbeddings
 from .openai_embeddings import OPENAI_MODELS, embed_openai, openai_client
 from .sources import ID_PATTERN, all_sources
 
-MODEL = "intfloat/multilingual-e5-small"
+E5_MODEL = "intfloat/multilingual-e5-small"
+DEFAULT_MODEL = KURE_MODEL
+LOCAL_MODELS = (KURE_MODEL, E5_MODEL)
 SOURCE_CONTEXT_MAX_CHARS = 1800
 DEFAULT_DATA = Path(__file__).resolve().parents[1] / ".rag-data"
 SCHEMA = """
@@ -51,17 +54,17 @@ CREATE VIRTUAL TABLE search_trigrams USING fts5(title, text, tokenize='trigram')
 """
 
 
-def embedding_model(data_dir):
+def e5_embeddings(data_dir):
     from fastembed import TextEmbedding
     from fastembed.common.model_description import ModelSource, PoolingType
 
     supported = {item["model"] for item in TextEmbedding.list_supported_models()}
-    if MODEL not in supported:
+    if E5_MODEL not in supported:
         TextEmbedding.add_custom_model(
-            model=MODEL, pooling=PoolingType.MEAN, normalization=True,
-            sources=ModelSource(hf=MODEL), dim=384, model_file="onnx/model.onnx",
+            model=E5_MODEL, pooling=PoolingType.MEAN, normalization=True,
+            sources=ModelSource(hf=E5_MODEL), dim=384, model_file="onnx/model.onnx",
         )
-    return TextEmbedding(model_name=MODEL, cache_dir=str(data_dir / "models"), threads=4)
+    return TextEmbedding(model_name=E5_MODEL, cache_dir=str(data_dir / "models"), threads=4)
 
 
 def chunked(text, max_chars=850):
@@ -82,14 +85,16 @@ def chunked(text, max_chars=850):
         yield buffer
 
 
-def build(data_dir: Path, dense=True):
-    db_path = data_dir / "index.sqlite3"
+def build(data_dir: Path, dense=True, *, model=DEFAULT_MODEL):
+    if model not in LOCAL_MODELS:
+        raise ValueError(f"지원하지 않는 로컬 임베딩 모델입니다 ({model}).")
+    db_path = index_path(data_dir, model)
     with tempfile.NamedTemporaryFile(dir=data_dir, prefix="index-", suffix=".tmp", delete=False) as staged:
         staged_path = Path(staged.name)
     try:
-        with sqlite3.connect(staged_path) as db:
+        with closing(sqlite3.connect(staged_path)) as db, db:
             db.executescript(SCHEMA)
-            db.execute("INSERT INTO build_info VALUES (?)", (MODEL if dense else "",))
+            db.execute("INSERT INTO build_info VALUES (?)", (model if dense else "",))
             passages = []
             stats = Counter()
             for source in all_sources(data_dir):
@@ -112,12 +117,15 @@ def build(data_dir: Path, dense=True):
                         ids = source_ids | set(ID_PATTERN.findall(body.upper()))
                         db.executemany("INSERT INTO identifiers VALUES (?,?)", ((value, chunk_id) for value in ids))
                         if dense and source.kind == "document":
-                            passages.append((chunk_id, f"passage: {label}\n{body}"))
+                            passages.append((chunk_id, f"{label}\n{body}"))
             print("Sources by provider:", dict(stats), flush=True)
-            if dense:
-                model = embedding_model(data_dir)
+            if passages:
+                print(f"{model}로 문단 {len(passages):,}개를 인덱싱합니다.", flush=True)
                 ids, texts = zip(*passages, strict=True)
-                vectors = model.embed(texts, batch_size=16)
+                if model == KURE_MODEL:
+                    vectors = KureEmbeddings().documents(texts)
+                else:
+                    vectors = e5_embeddings(data_dir).embed([f"passage: {text}" for text in texts], batch_size=16)
                 for number, (chunk_id, vector) in enumerate(zip(ids, vectors, strict=True), 1):
                     packed = np.asarray(vector, dtype="<f4").tobytes()
                     db.execute("UPDATE chunks SET vector=? WHERE id=?", (packed, chunk_id))
@@ -136,8 +144,10 @@ def phrase_query(terms):
 
 
 def index_path(data_dir, model):
-    if model == MODEL:
+    if model == E5_MODEL:
         return Path(data_dir) / "index.sqlite3"
+    if model == KURE_MODEL:
+        return Path(data_dir) / "index-kure-v3.sqlite3"
     if model not in OPENAI_MODELS:
         raise ValueError(f"지원하지 않는 인덱스 모델입니다 ({model}).")
     return Path(data_dir) / f"index-{model}.sqlite3"
@@ -155,7 +165,7 @@ class SemanticQuery:
 class SearchIndex:
     """Reusable read-only index. Search results carry citeable source IDs and URLs."""
 
-    def __init__(self, data_dir=DEFAULT_DATA, *, model=MODEL):
+    def __init__(self, data_dir=DEFAULT_DATA, *, model=DEFAULT_MODEL):
         self.data_dir = Path(data_dir)
         uri = index_path(self.data_dir, model).resolve().as_uri() + "?mode=ro"
         self.db = sqlite3.connect(uri, uri=True)
@@ -170,13 +180,15 @@ class SearchIndex:
 
     @cached_property
     def model(self):
-        return embedding_model(self.data_dir)
+        return KureEmbeddings() if self.model_name == KURE_MODEL else e5_embeddings(self.data_dir)
 
     def embed_query(self, query):
         if self.model_name in OPENAI_MODELS:
             with openai_client() as client:
                 vectors, _ = embed_openai(client, self.model_name, [query])
             return vectors[0]
+        if self.model_name == KURE_MODEL:
+            return self.model.query(query)
         return next(self.model.embed([f"query: {query}"]))
 
     @cached_property
@@ -318,7 +330,8 @@ def build_openai_index(data_dir, model):
     if model not in OPENAI_MODELS:
         raise ValueError(f"지원하지 않는 OpenAI 임베딩 모델입니다 ({model}).")
     destination = index_path(data_dir, model)
-    with SearchIndex(data_dir) as source:
+    source_model = DEFAULT_MODEL if index_path(data_dir, DEFAULT_MODEL).is_file() else E5_MODEL
+    with SearchIndex(data_dir, model=source_model) as source:
         ids, documents = indexed_documents(source)
         if not documents:
             raise ValueError("인덱싱할 문서가 없습니다. 먼저 로컬 인덱스를 만들어 주세요.")
@@ -351,7 +364,7 @@ def build_openai_index(data_dir, model):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
-    parser.add_argument("--model", choices=(MODEL, *OPENAI_MODELS), default=MODEL)
+    parser.add_argument("--model", choices=(*LOCAL_MODELS, *OPENAI_MODELS), default=DEFAULT_MODEL)
     commands = parser.add_subparsers(dest="command", required=True)
     build_command = commands.add_parser("build")
     build_command.add_argument("--keyword-only", action="store_true")
@@ -368,8 +381,8 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "build":
-            if args.model == MODEL:
-                print(build(args.data_dir, dense=not args.keyword_only))
+            if args.model in LOCAL_MODELS:
+                print(build(args.data_dir, dense=not args.keyword_only, model=args.model))
             else:
                 if args.keyword_only:
                     parser.error("OpenAI 인덱스 빌드에서는 --keyword-only를 사용할 수 없습니다.")

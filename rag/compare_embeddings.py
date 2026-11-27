@@ -11,7 +11,7 @@ from time import perf_counter
 
 import numpy as np
 
-from .index import DEFAULT_DATA, MODEL, SearchIndex, SemanticQuery, indexed_documents
+from .index import DEFAULT_DATA, E5_MODEL, SearchIndex, SemanticQuery, indexed_documents
 from .openai_embeddings import OPENAI_MODELS, embed_openai, openai_client
 
 CASES_PATH = Path(__file__).with_name("eval_queries.json")
@@ -60,7 +60,7 @@ def measure(index, cases, ids, matrix, questions):
 def compare(index, cases, client=None, model=OPENAI_MODELS[0]):
     questions = [case["question"] for case in cases]
     ids, local_docs = index.vectors
-    if index.model_name != MODEL or not len(ids):
+    if index.model_name != E5_MODEL or not len(ids):
         raise ValueError("비교하려면 현재 로컬 E5 인덱스가 필요합니다.")
     started = perf_counter()
     local_queries = np.stack(list(index.model.embed([f"query: {question}" for question in questions])))
@@ -112,7 +112,7 @@ def main():
     parser.add_argument("--baseline-only", action="store_true")
     args = parser.parse_args()
     try:
-        with SearchIndex(args.data_dir) as index:
+        with SearchIndex(args.data_dir, model=E5_MODEL) as index:
             cases = load_cases(index)
             if args.baseline_only:
                 report = compare(index, cases)
