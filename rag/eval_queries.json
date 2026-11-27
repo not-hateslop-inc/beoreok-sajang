@@ -1,0 +1,67 @@
+[
+  {
+    "question": "다음 주에 AI 워크숍을 열면 지난 행사에서 무엇을 개선해야 해?",
+    "expected": ["notion:eb3a0048876b836cbba5013bc9ac147e", "notion:c08a0048876b8203bfd381f753842bf8"]
+  },
+  {
+    "question": "자료실 검색이 끝없이 돌아서 오후에 시연으로 대체된 사건이 있었어?",
+    "expected": ["notion:eb3a0048876b836cbba5013bc9ac147e", "notion:c08a0048876b8203bfd381f753842bf8"]
+  },
+  {
+    "question": "다음 반기에도 Reranker 실습을 그대로 써도 될까?",
+    "expected": ["notion:551a0048876b8245ad7c81680aa5426d", "notion:d21a0048876b822cb77801e39ca89798"]
+  },
+  {
+    "question": "하반기 행사에서 실습이 API 한도 때문에 중단되는 걸 어떻게 예방하는 게 좋을까?",
+    "expected": ["notion:acba0048876b827486dd81d93cac272d", "notion:997a0048876b8221a85b013248b52e5d"]
+  },
+  {
+    "question": "EVT-011은 어떻게 진행되었고 운영 쪽에서 어떤 문제를 기록했어?",
+    "expected": ["notion:94ea0048876b83bdba948151e38d80df", "notion:eb3a0048876b836cbba5013bc9ac147e"]
+  },
+  {
+    "question": "다음 워크숍을 잡기 전에 챙길 운영 준비 사항을 찾아줘.",
+    "expected": ["notion:ecea0048876b8230be3d01d9e8bcabbf", "notion:dd1a0048876b825780018139b2175fcf"]
+  },
+  {
+    "question": "다음 모집에서는 어디에 공고를 내면 좋을지 지난 하반기 채널별 결과를 보고 싶어.",
+    "expected": ["notion:78fa0048876b83749b7201ab1ed68e0f"]
+  },
+  {
+    "question": "올해 하반기 사람을 뽑을 때 잘 안 됐던 부분과 다음에 고칠 점을 찾아줘.",
+    "expected": ["notion:37fa0048876b833ca5810172816980a0"]
+  },
+  {
+    "question": "학교와 공동 프로그램을 검토할 때 후보 안을 비교한 자료랑 협의할 질문을 어디서 볼 수 있어?",
+    "expected": ["notion:a7ba0048876b824e9f418180baea391e", "notion:caaa0048876b833b932b016aaa7bb8f3"]
+  },
+  {
+    "question": "상반기에 외부 기업을 초청한 기술 행사에서 어떤 교훈이 남았지?",
+    "expected": ["notion:f7ea0048876b82eb9b86817c17abe16b"]
+  },
+  {
+    "question": "검색이나 도구 호출을 반복하는 에이전트가 멈추는 조건을 다룬 실습을 찾고 싶어.",
+    "expected": ["notion:027a0048876b831abfc80144dad19b17", "github:edu-2026h2-agent-loop:README.md"]
+  },
+  {
+    "question": "사내 자료실을 MCP 서버로 읽는 실습이랑 연결 전에 확인해야 할 보안 항목은 어디 있어?",
+    "expected": ["notion:847a0048876b8388a8f981c3ee822e45"]
+  },
+  {
+    "question": "에이전트 프롬프트를 바꿨을 때 기존 기능이 망가지지 않았는지 검증하는 수업 자료가 있어?",
+    "expected": ["notion:dc3a0048876b83b39379819b02e39508"]
+  },
+  {
+    "question": "교육 자료에서 벡터 검색 외에 지식 그래프를 쓰는 주제하고 위키를 정리하는 실습을 찾고 싶어.",
+    "expected": ["notion:8d5a0048876b83759da481f26970a323"]
+  },
+  {
+    "question": "다음 반기 예산을 잡기 어려운 이유와 재무 담당자가 결산할 때 봐야 할 기록은 뭐야?",
+    "expected": ["gdocs:13Hv-Rv2ownQALG-Ghic29ueuAlj4OV8oTm_fFSMbzSY:t.0"]
+  },
+  {
+    "question": "EVT-011 비용의 정산 요청과 지급 예정 행을 찾아줘.",
+    "provider": "google_sheets",
+    "expected": ["sheet:finance:정산요청:18", "sheet:finance:지급예정:26"]
+  }
+]

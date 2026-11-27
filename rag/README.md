@@ -25,6 +25,17 @@ with SearchIndex() as index:
 
 시트 검색 결과의 `source_id`를 `record`에 전달하면 단순 문자열 외에 셀 값, 수식, 행 위치를 확인할 수 있다. 재무 계산에는 이 구조화된 값을 사용한다.
 
+## 임베딩 비교
+
+같은 문단과 검색 설정으로 로컬 E5와 OpenAI `text-embedding-3-large`를 비교한다. 평가에는 등록한 질문 16개와 각 질문의 근거 문서 ID를 쓴다. 지표는 상위 5개에 정답 출처가 한 건 이상 들어온 질문 비율, 상위 5·10개에서 찾은 정답 출처의 평균 비율, 첫 정답 순위의 역수 평균이다.
+
+```sh
+.rag-data/venv/bin/python -m rag.compare_embeddings --baseline-only
+.rag-data/venv/bin/python -m rag.compare_embeddings
+```
+
+두 번째 명령은 터미널에서 키를 숨김 입력으로 받는다. 입력한 키는 파일에 저장하지 않는다. OpenAI에는 비교 대상 문단과 질문만 보내고, 결과는 `.rag-data/embedding-comparison.json`에 기록한다. 기존 벡터와 SQLite 인덱스를 그대로 사용할 수 있다. [OpenAI 임베딩 API](https://developers.openai.com/api/reference/resources/embeddings/methods/create/)
+
 ## 다시 만들기
 
 입력은 `.rag-data/raw/`와 `.rag-data/git/`의 수집 사본이다. 검색 코드는 SQLite FTS5와 로컬 다국어 임베딩을 결합한다. 임베딩은 문서 본문에 적용하며 코드·시트 행·일정은 키워드와 식별자로도 조회할 수 있다. [다국어 E5 모델](https://huggingface.co/intfloat/multilingual-e5-small)

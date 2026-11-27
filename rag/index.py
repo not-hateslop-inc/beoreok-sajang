@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 import textwrap
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
@@ -131,6 +132,15 @@ def phrase_query(terms):
     return " OR ".join(f'"{term.replace(chr(34), chr(34) * 2)}"' for term in terms)
 
 
+@dataclass(frozen=True)
+class SemanticQuery:
+    """A query and matching document vectors supplied by an alternate encoder."""
+
+    ids: np.ndarray
+    matrix: np.ndarray
+    vector: np.ndarray
+
+
 class SearchIndex:
     """Reusable read-only index. Search results carry citeable source IDs and URLs."""
 
@@ -153,7 +163,9 @@ class SearchIndex:
 
     @cached_property
     def vectors(self):
-        rows = self.db.execute("SELECT id, vector FROM chunks WHERE vector IS NOT NULL").fetchall()
+        rows = self.db.execute(
+            "SELECT id, vector FROM chunks WHERE vector IS NOT NULL ORDER BY id"
+        ).fetchall()
         if not rows:
             return np.array([], dtype=int), np.empty((0, 384), dtype=np.float32)
         return (
@@ -177,7 +189,10 @@ class SearchIndex:
         result["metadata"] = json.loads(result["metadata"])
         return result
 
-    def search(self, query, *, limit=8, provider=None, department=None, kind=None, dense=True):
+    def search(
+        self, query, *, limit=8, provider=None, department=None, kind=None,
+        dense=True, semantic_query: SemanticQuery | None = None,
+    ):
         if limit < 1:
             raise ValueError("limit must be at least one")
         query = query.strip()
@@ -205,8 +220,10 @@ class SearchIndex:
             )
             for rank, row in enumerate(rows, 1):
                 scores[row[0]] += 1 / (20 + rank)
-        if dense and self.model_name:
-            ids, matrix = self.vectors
+        if dense and (self.model_name or semantic_query is not None):
+            ids, matrix = (
+                (semantic_query.ids, semantic_query.matrix) if semantic_query else self.vectors
+            )
             if filters:
                 allowed = self.db.execute(
                     "SELECT chunks.id FROM chunks JOIN sources ON sources.id=chunks.source_id "
@@ -215,7 +232,9 @@ class SearchIndex:
                 mask = np.isin(ids, [row[0] for row in allowed])
                 ids, matrix = ids[mask], matrix[mask]
             if len(ids):
-                vector = next(self.model.embed([f"query: {query}"]))
+                vector = (
+                    semantic_query.vector if semantic_query else next(self.model.embed([f"query: {query}"]))
+                )
                 for rank, index in enumerate(np.argsort(-(matrix @ vector))[:width], 1):
                     scores[int(ids[index])] += 2 / (20 + rank)
         exact = set(ID_PATTERN.findall(query.upper()))
