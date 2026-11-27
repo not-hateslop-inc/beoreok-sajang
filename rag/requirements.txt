@@ -4,3 +4,4 @@ icalendar>=6,<8
 numpy>=1.26,<3
 openai>=2,<3
 openpyxl>=3.1,<4
+python-dotenv>=1,<2

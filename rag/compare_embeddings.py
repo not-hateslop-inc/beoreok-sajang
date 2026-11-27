@@ -1,12 +1,10 @@
 """Compare local and OpenAI embeddings against the same searchable corpus."""
 
 import argparse
-import getpass
 import json
 import os
 import sys
 import tempfile
-import warnings
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
@@ -17,6 +15,7 @@ from .index import DEFAULT_DATA, MODEL, SearchIndex, SemanticQuery
 
 OPENAI_MODELS = ("text-embedding-3-large", "text-embedding-3-small")
 CASES_PATH = Path(__file__).with_name("eval_queries.json")
+OPENAI_ENV_FILE = Path.home() / ".config" / "beoreok-sajang" / ".env"
 
 
 def load_cases(index):
@@ -139,17 +138,14 @@ def save_report(data_dir, name, report):
     return target
 
 
-def prompt_key():
-    if not sys.stdin.isatty():
-        raise ValueError("키를 입력하려면 일반 터미널에서 실행해 주세요.")
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        try:
-            key = getpass.getpass("OpenAI API 키 (화면에 표시되지 않음): ").strip()
-        except getpass.GetPassWarning:
-            raise ValueError("숨김 입력을 지원하는 터미널에서 실행해 주세요.") from None
+def load_api_key(env_file=OPENAI_ENV_FILE):
+    from dotenv import dotenv_values
+
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
-        raise ValueError("API 키가 입력되지 않았습니다.")
+        key = (dotenv_values(env_file, interpolate=False).get("OPENAI_API_KEY") or "").strip()
+    if not key:
+        raise ValueError(f"OPENAI_API_KEY를 환경변수 또는 {env_file}에 설정해 주세요.")
     return key
 
 
@@ -168,12 +164,13 @@ def main():
             else:
                 from openai import APIConnectionError, APIStatusError, OpenAI
 
+                api_key = load_api_key()
                 print(
                     f"{index.stats()['semantic_chunks']:,}개 검색 문단과 {len(cases)}개 평가 질문을 "
                     f"OpenAI의 {args.model}로 임베딩합니다.", flush=True,
                 )
                 with OpenAI(
-                    api_key=prompt_key(), base_url="https://api.openai.com/v1", timeout=60, max_retries=2,
+                    api_key=api_key, base_url="https://api.openai.com/v1", timeout=60, max_retries=2,
                 ) as client:
                     try:
                         report = compare(index, cases, client=client, model=args.model)

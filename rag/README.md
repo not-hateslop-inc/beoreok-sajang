@@ -34,7 +34,7 @@ with SearchIndex() as index:
 .rag-data/venv/bin/python -m rag.compare_embeddings
 ```
 
-두 번째 명령은 터미널에서 키를 숨김 입력으로 받는다. 입력한 키는 파일에 저장하지 않는다. OpenAI에는 비교 대상 문단과 질문만 보내고, 결과는 `.rag-data/embedding-comparison.json`에 기록한다. 기존 벡터와 SQLite 인덱스를 그대로 사용할 수 있다. [OpenAI 임베딩 API](https://developers.openai.com/api/reference/resources/embeddings/methods/create/)
+두 번째 명령은 `OPENAI_API_KEY` 환경변수를 읽는다. 터미널 밖에서 설정할 때는 `~/.config/beoreok-sajang/.env`에 같은 이름으로 저장한다. 환경변수가 있으면 그 값을 우선한다. OpenAI에는 비교 대상 문단과 질문만 보내고, 결과는 `.rag-data/embedding-comparison.json`에 기록한다. 기존 벡터와 SQLite 인덱스를 그대로 사용할 수 있다. [OpenAI 임베딩 API](https://developers.openai.com/api/reference/resources/embeddings/methods/create/)
 
 ## 다시 만들기
 
