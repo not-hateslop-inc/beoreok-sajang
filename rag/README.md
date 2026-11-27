@@ -47,3 +47,15 @@ uv pip install --python .rag-data/venv/bin/python -r rag/requirements.txt
 ```
 
 첫 실행은 모델 파일을 내려받는다. 모델이 캐시에 있으면 `HF_HUB_OFFLINE=1`로 로컬에서 검색할 수 있다. 자료 사본, 인덱스, 모델, 가상환경은 `.rag-data/`에 둔다.
+
+### OpenAI 임베딩 인덱스
+
+수집한 자료가 바뀌면 먼저 위의 기본 인덱스를 다시 만든다. OpenAI 빌드는 기본 인덱스의 문단과 출처를 복사하고, 문서 임베딩을 API로 다시 계산해 `.rag-data/index-text-embedding-3-large.sqlite3`에 저장한다. 키 설정은 위 임베딩 비교와 같다.
+
+```sh
+.rag-data/venv/bin/python -m rag.index --model text-embedding-3-large build
+.rag-data/venv/bin/python -m rag.index --model text-embedding-3-large stats
+.rag-data/venv/bin/python -m rag.index --model text-embedding-3-large search '다음 주에 AI 워크숍을 하면 어떤 위험을 점검해야 할까?'
+```
+
+`--model`을 생략하면 기본 E5 인덱스를 연다. OpenAI 인덱스에서는 검색 질문도 같은 모델로 임베딩한다. 앱에서는 `SearchIndex(model="text-embedding-3-large")`로 선택한다.

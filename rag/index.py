@@ -8,12 +8,14 @@ import sqlite3
 import tempfile
 import textwrap
 from collections import Counter, defaultdict
+from contextlib import closing
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
 import numpy as np
 
+from .openai_embeddings import OPENAI_MODELS, embed_openai, openai_client
 from .sources import ID_PATTERN, all_sources
 
 MODEL = "intfloat/multilingual-e5-small"
@@ -132,6 +134,14 @@ def phrase_query(terms):
     return " OR ".join(f'"{term.replace(chr(34), chr(34) * 2)}"' for term in terms)
 
 
+def index_path(data_dir, model):
+    if model == MODEL:
+        return Path(data_dir) / "index.sqlite3"
+    if model not in OPENAI_MODELS:
+        raise ValueError(f"지원하지 않는 인덱스 모델입니다 ({model}).")
+    return Path(data_dir) / f"index-{model}.sqlite3"
+
+
 @dataclass(frozen=True)
 class SemanticQuery:
     """A query and matching document vectors supplied by an alternate encoder."""
@@ -144,9 +154,9 @@ class SemanticQuery:
 class SearchIndex:
     """Reusable read-only index. Search results carry citeable source IDs and URLs."""
 
-    def __init__(self, data_dir=DEFAULT_DATA):
+    def __init__(self, data_dir=DEFAULT_DATA, *, model=MODEL):
         self.data_dir = Path(data_dir)
-        uri = (self.data_dir / "index.sqlite3").resolve().as_uri() + "?mode=ro"
+        uri = index_path(self.data_dir, model).resolve().as_uri() + "?mode=ro"
         self.db = sqlite3.connect(uri, uri=True)
         self.db.row_factory = sqlite3.Row
         self.model_name = self.db.execute("SELECT model FROM build_info").fetchone()[0]
@@ -160,6 +170,13 @@ class SearchIndex:
     @cached_property
     def model(self):
         return embedding_model(self.data_dir)
+
+    def embed_query(self, query):
+        if self.model_name in OPENAI_MODELS:
+            with openai_client() as client:
+                vectors, _ = embed_openai(client, self.model_name, [query])
+            return vectors[0]
+        return next(self.model.embed([f"query: {query}"]))
 
     @cached_property
     def vectors(self):
@@ -232,9 +249,7 @@ class SearchIndex:
                 mask = np.isin(ids, [row[0] for row in allowed])
                 ids, matrix = ids[mask], matrix[mask]
             if len(ids):
-                vector = (
-                    semantic_query.vector if semantic_query else next(self.model.embed([f"query: {query}"]))
-                )
+                vector = semantic_query.vector if semantic_query else self.embed_query(query)
                 for rank, index in enumerate(np.argsort(-(matrix @ vector))[:width], 1):
                     scores[int(ids[index])] += 2 / (20 + rank)
         exact = set(ID_PATTERN.findall(query.upper()))
@@ -265,9 +280,58 @@ class SearchIndex:
         return output
 
 
+def indexed_documents(index):
+    rows = index.db.execute(
+        "SELECT chunks.id, sources.title, chunks.section, sources.locator, chunks.text "
+        "FROM chunks JOIN sources ON sources.id=chunks.source_id "
+        "WHERE sources.kind = 'document' ORDER BY chunks.id"
+    )
+    ids, texts = [], []
+    for row in rows:
+        ids.append(row["id"])
+        label = " ".join(filter(None, (row["title"], row["section"], row["locator"])))
+        texts.append(f"{label}\n{row['text']}")
+    return np.array(ids), texts
+
+
+def build_openai_index(data_dir, model):
+    if model not in OPENAI_MODELS:
+        raise ValueError(f"지원하지 않는 OpenAI 임베딩 모델입니다 ({model}).")
+    destination = index_path(data_dir, model)
+    with SearchIndex(data_dir) as source:
+        ids, documents = indexed_documents(source)
+        if not documents:
+            raise ValueError("인덱싱할 문서가 없습니다. 먼저 로컬 인덱스를 만들어 주세요.")
+        print(f"{model}로 문단 {len(documents):,}개를 인덱싱합니다.", flush=True)
+        with openai_client() as client:
+            vectors, usage = embed_openai(client, model, documents, label="OpenAI 문단 임베딩")
+        with tempfile.NamedTemporaryFile(dir=data_dir, prefix="index-openai-", suffix=".tmp", delete=False) as file:
+            staged_path = Path(file.name)
+        try:
+            with closing(sqlite3.connect(staged_path)) as staged, staged:
+                source.db.backup(staged)
+                staged.execute("UPDATE chunks SET vector=NULL")
+                staged.executemany(
+                    "UPDATE chunks SET vector=? WHERE id=?",
+                    (
+                        (np.asarray(vector, dtype="<f4").tobytes(), int(chunk_id))
+                        for chunk_id, vector in zip(ids, vectors, strict=True)
+                    ),
+                )
+                staged.execute("UPDATE build_info SET model=?", (model,))
+                if staged.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("OpenAI 인덱스의 SQLite 무결성 검사에 실패했습니다.")
+            os.replace(staged_path, destination)
+        finally:
+            staged_path.unlink(missing_ok=True)
+    print(f"OpenAI 입력 토큰: {usage['tokens']:,}", flush=True)
+    return destination
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    parser.add_argument("--model", choices=(MODEL, *OPENAI_MODELS), default=MODEL)
     commands = parser.add_subparsers(dest="command", required=True)
     build_command = commands.add_parser("build")
     build_command.add_argument("--keyword-only", action="store_true")
@@ -282,19 +346,27 @@ def main():
     record.add_argument("source_id")
     commands.add_parser("stats")
     args = parser.parse_args()
-    if args.command == "build":
-        print(build(args.data_dir, dense=not args.keyword_only))
-        return
-    with SearchIndex(args.data_dir) as index:
-        if args.command == "search":
-            result = index.search(
-                args.query, limit=args.limit, provider=args.provider, department=args.department,
-                kind=args.kind, dense=not args.keyword_only,
-            )
-        elif args.command == "record":
-            result = index.record(args.source_id)
-        else:
-            result = index.stats()
+    try:
+        if args.command == "build":
+            if args.model == MODEL:
+                print(build(args.data_dir, dense=not args.keyword_only))
+            else:
+                if args.keyword_only:
+                    parser.error("OpenAI 인덱스 빌드에서는 --keyword-only를 사용할 수 없습니다.")
+                print(build_openai_index(args.data_dir, args.model))
+            return
+        with SearchIndex(args.data_dir, model=args.model) as index:
+            if args.command == "search":
+                result = index.search(
+                    args.query, limit=args.limit, provider=args.provider, department=args.department,
+                    kind=args.kind, dense=not args.keyword_only,
+                )
+            elif args.command == "record":
+                result = index.record(args.source_id)
+            else:
+                result = index.stats()
+    except (ValueError, sqlite3.Error) as error:
+        parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

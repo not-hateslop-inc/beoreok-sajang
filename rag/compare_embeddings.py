@@ -11,11 +11,10 @@ from time import perf_counter
 
 import numpy as np
 
-from .index import DEFAULT_DATA, MODEL, SearchIndex, SemanticQuery
+from .index import DEFAULT_DATA, MODEL, SearchIndex, SemanticQuery, indexed_documents
+from .openai_embeddings import OPENAI_MODELS, embed_openai, openai_client
 
-OPENAI_MODELS = ("text-embedding-3-large", "text-embedding-3-small")
 CASES_PATH = Path(__file__).with_name("eval_queries.json")
-OPENAI_ENV_FILE = Path.home() / ".config" / "beoreok-sajang" / ".env"
 
 
 def load_cases(index):
@@ -25,20 +24,6 @@ def load_cases(index):
             if index.record(source_id) is None:
                 raise ValueError(f"평가용 출처를 찾을 수 없습니다 ({source_id})")
     return cases
-
-
-def indexed_documents(index):
-    rows = index.db.execute(
-        "SELECT chunks.id, sources.title, chunks.section, sources.locator, chunks.text "
-        "FROM chunks JOIN sources ON sources.id=chunks.source_id "
-        "WHERE chunks.vector IS NOT NULL ORDER BY chunks.id"
-    )
-    ids, texts = [], []
-    for row in rows:
-        ids.append(row["id"])
-        label = " ".join(filter(None, (row["title"], row["section"], row["locator"])))
-        texts.append(f"{label}\n{row['text']}")
-    return np.array(ids), texts
 
 
 def measure(index, cases, ids, matrix, questions):
@@ -70,24 +55,6 @@ def measure(index, cases, ids, matrix, questions):
         for key in ("hit_at_5", "recall_at_5", "recall_at_10", "reciprocal_rank_at_10")
     }
     return {"metrics": summary, "queries": details}
-
-
-def embed_openai(client, model, texts, *, label, batch_size=48):
-    vectors, tokens = [], 0
-    started = perf_counter()
-    for offset in range(0, len(texts), batch_size):
-        batch = texts[offset:offset + batch_size]
-        response = client.embeddings.create(model=model, input=batch)
-        ordered = sorted(response.data, key=lambda item: item.index)
-        if [item.index for item in ordered] != list(range(len(batch))):
-            raise ValueError("OpenAI API가 반환한 임베딩의 순서나 개수가 예상과 다릅니다.")
-        vectors.extend(item.embedding for item in ordered)
-        tokens += response.usage.total_tokens
-        print(f"{label} {len(vectors)}/{len(texts)}", flush=True)
-    matrix = np.asarray(vectors, dtype=np.float32)
-    if matrix.ndim != 2 or not np.isfinite(matrix).all():
-        raise ValueError("OpenAI API가 유효한 임베딩 배열을 반환하지 않았습니다.")
-    return matrix, {"seconds": round(perf_counter() - started, 2), "tokens": tokens}
 
 
 def compare(index, cases, client=None, model=OPENAI_MODELS[0]):
@@ -138,17 +105,6 @@ def save_report(data_dir, name, report):
     return target
 
 
-def load_api_key(env_file=OPENAI_ENV_FILE):
-    from dotenv import dotenv_values
-
-    key = os.environ.get("OPENAI_API_KEY", "").strip()
-    if not key:
-        key = (dotenv_values(env_file, interpolate=False).get("OPENAI_API_KEY") or "").strip()
-    if not key:
-        raise ValueError(f"OPENAI_API_KEY를 환경변수 또는 {env_file}에 설정해 주세요.")
-    return key
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
@@ -162,22 +118,12 @@ def main():
                 report = compare(index, cases)
                 name = "embedding-baseline.json"
             else:
-                from openai import APIConnectionError, APIStatusError, OpenAI
-
-                api_key = load_api_key()
                 print(
                     f"{index.stats()['semantic_chunks']:,}개 검색 문단과 {len(cases)}개 평가 질문을 "
                     f"OpenAI의 {args.model}로 임베딩합니다.", flush=True,
                 )
-                with OpenAI(
-                    api_key=api_key, base_url="https://api.openai.com/v1", timeout=60, max_retries=2,
-                ) as client:
-                    try:
-                        report = compare(index, cases, client=client, model=args.model)
-                    except APIStatusError as error:
-                        raise ValueError(f"OpenAI API 요청 실패 (HTTP {error.status_code})") from None
-                    except APIConnectionError:
-                        raise ValueError("OpenAI API에 연결할 수 없습니다.") from None
+                with openai_client() as client:
+                    report = compare(index, cases, client=client, model=args.model)
                 name = "embedding-comparison.json"
         path = save_report(args.data_dir, name, report)
         for variant in ("local", "openai"):
