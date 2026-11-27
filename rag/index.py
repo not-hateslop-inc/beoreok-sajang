@@ -19,6 +19,7 @@ from .openai_embeddings import OPENAI_MODELS, embed_openai, openai_client
 from .sources import ID_PATTERN, all_sources
 
 MODEL = "intfloat/multilingual-e5-small"
+SOURCE_CONTEXT_MAX_CHARS = 1800
 DEFAULT_DATA = Path(__file__).resolve().parents[1] / ".rag-data"
 SCHEMA = """
 CREATE TABLE sources (
@@ -206,6 +207,20 @@ class SearchIndex:
         result["metadata"] = json.loads(result["metadata"])
         return result
 
+    def _short_source_context(self, source_id):
+        rows = self.db.execute(
+            "SELECT id AS chunk_id, section, text FROM chunks WHERE source_id=? ORDER BY id",
+            (source_id,),
+        )
+        context = []
+        char_count = 0
+        for row in rows:
+            char_count += len(row["section"]) + len(row["text"])
+            if char_count > SOURCE_CONTEXT_MAX_CHARS:
+                return []
+            context.append(dict(row))
+        return context if len(context) > 1 else []
+
     def search(
         self, query, *, limit=8, provider=None, department=None, kind=None,
         dense=True, semantic_query: SemanticQuery | None = None,
@@ -274,7 +289,12 @@ class SearchIndex:
             if seen[row["source_id"]] >= 2:
                 continue
             seen[row["source_id"]] += 1
-            output.append({"chunk_id": chunk_id, "score": round(scores[chunk_id], 6), **dict(row)})
+            result = {"chunk_id": chunk_id, "score": round(scores[chunk_id], 6), **dict(row)}
+            if row["kind"] == "document" and seen[row["source_id"]] == 1:
+                context = self._short_source_context(row["source_id"])
+                if context:
+                    result["source_context"] = context
+            output.append(result)
             if len(output) == limit:
                 break
         return output
