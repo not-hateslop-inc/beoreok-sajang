@@ -49,7 +49,7 @@ def main():
 
     with st.chat_message("버럭사장", avatar=":material/person:"):
         st.caption(f"감정 · {EMOTION_LABELS['neutral']}")
-        st.text("그래, 무슨 일로 왔어? 보고해 봐.")
+        st.text("그래, 들어와. 무슨 일인데? 요점부터 말해 봐.")
 
     for turn in st.session_state.turns:
         with st.chat_message("user"):
