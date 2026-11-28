@@ -26,6 +26,8 @@ uv pip install --python ~/.cache/beoreok-sajang/chat-venv/bin/python -r requirem
 
 ## 감정과 모션 코드
 
+성격, 말투, 세계관과 감정별 대사 예시는 [캐릭터 설정](config/persona.json)에 있다.
+
 `rag.chat.BossChat.respond()`는 `ChatTurn`을 반환한다. 웹 화면은 `answer.emotion`에 대응하는 감정명을 표시한다. 모션을 연결할 때 아래 코드를 사용한다.
 
 | 코드 | 화면 표시 | 선택 기준 |

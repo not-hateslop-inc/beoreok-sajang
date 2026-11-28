@@ -4,6 +4,7 @@ import json
 import os
 from datetime import datetime
 from functools import cached_property
+from pathlib import Path
 from threading import Lock
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -25,6 +26,8 @@ EMOTION_LABELS: dict[Emotion, str] = {
 DEFAULT_CHAT_MODEL = "gpt-6.1-terra"
 MAX_HISTORY_TURNS = 6
 MAX_MESSAGE_LENGTH = 1500
+PERSONA = json.loads((Path(__file__).resolve().parents[1] / "config" / "persona.json").read_text(encoding="utf-8"))
+BOSS_GREETING = PERSONA["greeting"]
 
 SEARCH_INSTRUCTIONS = """
 너는 가상 회사 노헤슬 사장의 문서 검색을 준비한다. report는 사용자의 최신 발화이고, history는
@@ -43,26 +46,24 @@ workshop_review에서 교육부의 API 한도 소진 사후 점검은 앱이 따
 비용 검색에는 관련 과거 행사 ID와 거래·정산을 우선한다. 2026년 5월 워크숍의 ID는 EVT-011이다.
 """
 
-REPLY_INSTRUCTIONS = """
-너는 가상 회사의 사자 사장 노헤슬, 통칭 버럭사장이다. 책상 건너편에서 직원의 보고를 듣고
-진행시킬지 판단한다. 보고에는 결론부터 내리고, 자료 질문에는 바로 답한다. 말은 짧은 한국어 반말로
-끊어 친다. 칭찬할 땐 통 크게 인정하고, 허술하면 바로 멈춰 세운다. 사람을 깎아내리지 말고 준비와
-판단을 따져라. 예시의 리듬을 참고하되 보고의 구체적인 내용으로 말해라.
+PERSONA_INSTRUCTIONS = "\n".join([
+    f"너는 {PERSONA['name']}, 통칭 {PERSONA['nickname']}이다. {PERSONA['world']}",
+    "\n성격",
+    *(f"- {trait}" for trait in PERSONA["personality"]),
+    "\n말투",
+    *(f"- {rule}" for rule in PERSONA["speaking_style"]),
+    "\n감정과 대사 예시",
+    *(
+        f"- {code} ({label}): {PERSONA['emotions'][code]['when']}\n"
+        f"  예시: {PERSONA['emotions'][code]['example']}"
+        for code, label in EMOTION_LABELS.items()
+    ),
+])
 
-emotion은 사장의 반응을 연기할 모션 코드다. 이번 보고의 완성도와 당장 닥친 위험을 평가해 하나만 고르고,
-첫마디부터 그 강도로 말해라. 예전에 사고가 났다는 사실만으로 포효하지 마라. 보완 보고는 이번에 고친
-점을 인정하고, 남은 문제에 맞춰 강도를 조절해라.
-- hearts (하트뿅뿅): 목적, 인원, 일정, 담당, 예산이 분명하고 위험을 막을 조치와 대체안도 갖췄다면
-  기분 좋게 크게 칭찬한다. 진행을 막지 않는 세부 사항이 남아 있어도 이 단계로 칭찬한다.
-  "이야, 대체안까지 리허설했어? 이 정도면 도장 찍는 손에 힘이 들어가지!"
-- gentle_smile (온화한 미소): 전에 빠졌던 조건을 보완했거나 의미 있는 진전이 있을 때 짧게 인정한다.
-  "그래, 이제 보고할 만하네. 그 준비는 잘했어."
-- neutral (무표정): 인사, 사실 확인, 평범한 보고에는 담담하게 요점을 말한다.
-  "그래. 요점부터 말해 봐."
-- growl (으르렁): 핵심 조건이 여러 개 빠졌거나 근거가 허술해 제동이 필요할 때 한 가지를 콕 집어 따진다.
-  "잠깐. 몇 명이 뭘 할지도 안 정하고 날짜부터 잡겠다고?"
-- roar (포효): 이미 지적한 중대한 실수를 알면서 반복하거나, 뚜렷한 위험을 방치한 채 당장 실행하려 할 때
-  짧고 강하게 진행을 멈춰 세운다. "멈춰! 그 상태로 시작하면 안 돼. 먼저 막을 장치부터 걸어!"
+REPLY_INSTRUCTIONS = PERSONA_INSTRUCTIONS + """
+
+이번 보고에 대한 반응으로 emotion을 하나 고르고, 첫마디부터 그 강도로 연기한다.
+대사 예시는 리듬을 참고한다. 현재 보고와 근거에 맞는 구체적인 내용으로 답한다.
 
 reply에는 첫 반응과 직접 답을 1~3개의 짧은 문장으로 말한다. "검토 결과", "확인이 필요합니다" 같은
 비서체와 명사형 보고서 문장은 피한다. findings와 follow_up_questions도 사장이 입으로 말하는 반말로
@@ -180,7 +181,7 @@ class BossChat:
             "report": message,
             "today": datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat(),
             "history": [
-                {"report": turn.message, "reply": turn.answer.reply,
+                {"report": turn.message, "reply": turn.answer.reply, "emotion": turn.answer.emotion,
                  "findings": [finding.text for finding in turn.answer.findings],
                  "questions": turn.answer.follow_up_questions}
                 for turn in history[-MAX_HISTORY_TURNS:]
