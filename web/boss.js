@@ -198,10 +198,10 @@ function makeCanvas(canvas, mesh, textures) {
 }
 
 export async function makeBoss(canvas, onPoseEnd) {
-  const art = "./assets/upper-body/";
+  const art = new URL("./assets/upper-body/", import.meta.url);
   const [textures, mesh] = await Promise.all([
-    Promise.all(poseNames.map(name => loadImage(art+name+".webp"))),
-    fetch(art+"mesh.json").then(response => {
+    Promise.all(poseNames.map(name => loadImage(new URL(name+".webp", art)))),
+    fetch(new URL("mesh.json", art)).then(response => {
       if (!response.ok) throw Error("Unable to load the upper-body mesh.");
       return response.json();
     }),

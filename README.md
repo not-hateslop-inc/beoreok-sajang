@@ -12,7 +12,7 @@ uv pip install --python ~/.cache/beoreok-sajang/chat-venv/bin/python -r requirem
 ~/.cache/beoreok-sajang/chat-venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8780
 ```
 
-[브라우저에서 버럭사장 열기](http://127.0.0.1:8780)
+[브라우저에서 버럭사장 열기](http://127.0.0.1:8780/)
 
 - 검색 인덱스가 없으면 [검색 자료 준비와 빌드](rag/README.md#다시-만들기)를 따른다. 첫 문서 검색에서는 KURE-v3 가중치를 불러온다.
 - 응답 생성에는 `OPENAI_API_KEY`가 필요하다. 환경변수 또는 `~/.config/beoreok-sajang/.env`의 기존 설정을 사용한다. 기본 모델은 `gpt-6.1-terra`이며 `BEOREOK_CHAT_MODEL`로 변경할 수 있다.

@@ -7,7 +7,8 @@ from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, UUID4
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -23,6 +24,7 @@ from rag.chat import (
 
 logger = logging.getLogger(__name__)
 chatbot = BossChat()
+APP_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="버럭사장", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -81,4 +83,16 @@ def send_report(report: ChatRequest) -> ChatTurn:
         return turn
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent / "web", html=True))
+@app.middleware("http")
+async def cache_control(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-cache" if request.url.path.startswith("/ui/") else "no-store"
+    return response
+
+
+@app.get("/")
+def chat_page():
+    return FileResponse(APP_DIR / "index.html")
+
+
+app.mount("/ui", StaticFiles(directory=APP_DIR / "web"), name="ui")

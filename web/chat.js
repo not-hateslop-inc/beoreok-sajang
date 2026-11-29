@@ -252,7 +252,7 @@ async function requestTurn(turn) {
 
   let answer;
   try {
-    const response = await fetch("./api/chat", {
+    const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ conversation_id: conversationId, turn_id: turn.id, message: turn.message }),
@@ -296,7 +296,7 @@ function send(message) {
 
 async function loadConfig() {
   try {
-    const response = await fetch("./api/chat/config");
+    const response = await fetch("/api/chat/config");
     if (!response.ok) throw Error("Settings are unavailable.");
     config = await response.json();
     appendMessage("boss", config.greeting);
