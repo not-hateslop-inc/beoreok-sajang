@@ -3,6 +3,8 @@ const TOP_MARGIN = 70;
 const poseNames = ["idle", "smile", "hearts", "growl", "roar"];
 const POSE = Object.fromEntries(poseNames.map((name, index) => [name, index]));
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+// Upper and lower eyelid midpoints in the shared character mesh, near eye first.
+const eyelidPoints = [[37, 39], [41, 43]];
 
 /* Seconds, target pose, expression strength, head lift, lean in, head tilt.
    The final keyframe holds one texture so the resting pose has a single outline. */
@@ -73,8 +75,8 @@ const fragmentShader = [
   "precision mediump float;",
   "varying mediump vec2 v_uv0, v_uv1, v_uv2, v_uv3, v_uv4;",
   "uniform sampler2D u_tex0, u_tex1, u_tex2, u_tex3, u_tex4;",
-  "uniform float u_weights[5], u_blink;",
-  "uniform vec4 u_nearEye, u_farEye, u_mouth;",
+  "uniform float u_weights[5];",
+  "uniform vec4 u_mouth;",
   "void main() {",
   "  vec4 resting = texture2D(u_tex0,v_uv0);",
   "  vec4 smile = texture2D(u_tex1,v_uv1);",
@@ -89,11 +91,7 @@ const fragmentShader = [
   "  float lips = 1.0 - smoothstep(0.65,1.16,length((p-u_mouth.xy)/u_mouth.zw));",
   "  float opened = u_weights[2]+u_weights[4];",
   "  vec4 inside = (u_weights[2]*delighted+u_weights[4]*roar)/max(0.001,opened);",
-  "  color = mix(color,inside,lips*smoothstep(0.045,0.31,opened));",
-  "  float leftEye = length((p - u_nearEye.xy) / u_nearEye.zw);",
-  "  float rightEye = length((p - u_farEye.xy) / u_farEye.zw);",
-  "  float lid = 1.0 - smoothstep(0.60, 1.34, min(leftEye,rightEye));",
-  "  gl_FragColor = mix(color, delighted, lid * u_blink);",
+  "  gl_FragColor = mix(color,inside,lips*smoothstep(0.045,0.31,opened));",
   "}"
 ].join("\n");
 
@@ -145,14 +143,11 @@ function makeWebGL(canvas, mesh, textures) {
   });
   const buffer = putAttribute(gl, program, "a_position", verts, gl.DYNAMIC_DRAW);
   const weightUniform = gl.getUniformLocation(program, "u_weights[0]");
-  const blinkUniform = gl.getUniformLocation(program, "u_blink");
-  for (const name of ["nearEye", "farEye", "mouth"]) {
-    gl.uniform4fv(gl.getUniformLocation(program, "u_"+name), mesh.features[name]);
-  }
+  gl.uniform4fv(gl.getUniformLocation(program, "u_mouth"), mesh.features.mouth);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 0);
 
-  return (positions, weights, blink) => {
+  return (positions, weights) => {
     for (let i=0; i<order.length; i++) {
       const p = positions[order[i]];
       verts[i*2] = p[0] * (2/SIZE) - 1;
@@ -162,7 +157,6 @@ function makeWebGL(canvas, mesh, textures) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts);
     gl.uniform1fv(weightUniform, weights);
-    gl.uniform1f(blinkUniform, blink);
     gl.drawArrays(gl.TRIANGLES, 0, order.length);
   };
 }
@@ -239,11 +233,7 @@ export async function makeBoss(canvas, onReactionEnd) {
     const head = smooth(Math.min(1,Math.max(0,(363-y)/156)));
     const shoulder = Math.exp(-((y-322)**2)/(2*55**2)) * (.32+.68*rim);
     const arm = Math.exp(-((y-471)**2)/(2*73**2));
-    const eyeDistance = Math.min(...["nearEye", "farEye"].map(name => {
-      const [cx,cy,rx,ry] = mesh.features[name];
-      return Math.hypot((x-cx)/rx,(y-cy)/(ry*1.25));
-    }));
-    return { head, rim: i < mesh.boundaryCount ? 0 : rim, shoulder, arm, eyelid: Math.max(0,1-eyeDistance/1.38) };
+    return { head, rim: i < mesh.boundaryCount ? 0 : rim, shoulder, arm };
   });
 
   function play(next, { animate = false } = {}) {
@@ -287,7 +277,7 @@ export async function makeBoss(canvas, onReactionEnd) {
     const crossedArmLift = -1.4*approval + 6.5*delight + 3.8*grumble + 4.8*shout;
     const armTension = 3.6*grumble - 5.5*shout - 1.2*approval;
     for (let i=0; i<mesh.points.length; i++) {
-      const { head, rim, shoulder, arm, eyelid } = controls[i];
+      const { head, rim, shoulder, arm } = controls[i];
       const poses = mesh.points[i];
       let x = 0;
       let y = 0;
@@ -295,7 +285,6 @@ export async function makeBoss(canvas, onReactionEnd) {
         x += weights[j]*poses[j][0];
         y += weights[j]*poses[j][1];
       }
-      y = mix(y, poses[2][1], blink*eyelid*.57);
       if (!reduced) {
         const center = x-mesh.features.centerX;
         const scale = 1 + out.lean*.0026 + breath*(shoulder+arm)*.006;
@@ -309,7 +298,21 @@ export async function makeBoss(canvas, onReactionEnd) {
       shape[0] = x;
       shape[1] = y;
     }
-    render(positions, out.textureWeights, blink);
+    // The hearts artwork already has closed eyes at the peak of the reaction.
+    const closure = blink * (1 - out.textureWeights[POSE.hearts]);
+    if (closure > 0) {
+      for (const [upperIndex, lowerIndex] of eyelidPoints) {
+        const upper = positions[upperIndex];
+        const lower = positions[lowerIndex];
+        for (let axis = 0; axis < upper.length; axis++) {
+          const gap = lower[axis] - upper[axis];
+          // Leave a narrow line so the eyelid triangles keep their shape.
+          upper[axis] += gap * closure * .65;
+          lower[axis] -= gap * closure * .30;
+        }
+      }
+    }
+    render(positions, out.textureWeights);
     if (reactionPlaying && (reduced || elapsed >= restingPose.time)) {
       reactionPlaying = false;
       onReactionEnd();
