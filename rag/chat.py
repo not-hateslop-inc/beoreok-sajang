@@ -156,7 +156,7 @@ class BossChat:
                 query = item.query.strip()[:300]
                 if not query:
                     continue
-                # Multiple Streamlit sessions share the encoder, never the SQLite connection.
+                # Requests share the encoder. Each retrieval opens its own SQLite connection.
                 with self._encoder_lock:
                     vector = self._encoder.query(query)
                 hits = index.search(

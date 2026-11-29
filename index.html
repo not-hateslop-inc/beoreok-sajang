@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#211817">
+  <title>버럭사장 · 대화</title>
+  <link rel="stylesheet" href="/ui/style.css">
+  <script type="module" src="/ui/chat.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="app-header" id="app-header">
+      <div class="header-start">
+        <button id="sessions-toggle" class="panel-toggle" type="button" aria-controls="sessions-panel" aria-expanded="false">
+          <span class="panel-icon" aria-hidden="true"></span> 대화 목록
+        </button>
+        <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>버럭사장</div>
+      </div>
+      <button id="history-toggle" class="panel-toggle panel-toggle-end" type="button" aria-controls="history-panel" aria-expanded="false">
+        <span class="panel-icon panel-icon-end" aria-hidden="true"></span> 기록과 근거
+      </button>
+    </header>
+
+    <div class="layout" id="layout">
+      <div class="panel-rail sessions-rail">
+        <aside class="sidebar sessions-panel" id="sessions-panel" aria-labelledby="sessions-heading" inert>
+          <header class="sidebar-header"><h2 id="sessions-heading">대화 목록</h2></header>
+          <button class="new-chat" id="new-chat" type="button"><span aria-hidden="true">+</span> 새 대화</button>
+          <div class="session-scroll">
+            <p class="muted" id="sessions-empty">대화 목록을 불러오는 중…</p>
+            <div class="panel-notice" id="sessions-notice" hidden>
+              <p role="alert">대화 목록을 불러오지 못했어요.</p>
+              <button id="sessions-retry" type="button" class="text-button">다시 시도</button>
+            </div>
+            <ul id="sessions" class="session-list"></ul>
+            <div id="report-recovery" class="report-recovery" hidden></div>
+          </div>
+          <details class="settings">
+            <summary>설정</summary>
+            <button id="sound" class="sound" type="button" aria-label="효과음" aria-pressed="false">
+              <span>효과음</span> <b aria-hidden="true">끔</b>
+            </button>
+          </details>
+        </aside>
+      </div>
+
+      <main class="office" id="office" aria-labelledby="conversation-heading">
+        <header class="office-header"><h1 id="conversation-heading">새 대화</h1></header>
+        <div class="scene">
+          <section class="stage" id="stage" data-reaction="idle" aria-label="버럭사장 캐릭터">
+            <div class="scenery" aria-hidden="true"></div>
+            <canvas id="boss" width="720" height="800" role="img" aria-label="양복을 입고 팔짱을 낀 사자 사장" hidden></canvas>
+            <img id="boss-still" class="boss-still" src="/ui/assets/upper-body/idle.webp" alt="양복을 입고 팔짱을 낀 사자 사장">
+            <div class="effects" id="effects" aria-hidden="true"></div>
+          </section>
+          <div class="exchange">
+            <div class="pending-report" id="pending-report" hidden>
+              <span class="author">나</span>
+              <p id="pending-text" tabindex="0"></p>
+            </div>
+            <div class="speech">
+              <header class="speech-header">
+                <span class="speaker">버럭사장</span>
+                <span class="reaction" id="reaction" hidden></span>
+              </header>
+              <div id="latest" class="speech-content" aria-live="polite" tabindex="0">
+                <p>사장실을 불러오는 중…</p>
+              </div>
+              <button id="show-evidence" type="button" class="evidence-link" hidden>근거 보기 <span aria-hidden="true">→</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="chat-notice" id="chat-notice" hidden>
+            <p id="chat-error" role="alert"></p>
+            <button id="retry" type="button" class="text-button">다시 시도</button>
+          </div>
+          <div class="examples" aria-label="예시 보고">
+            <button type="button" data-report="다음 주에 AI 워크숍을 열려고 합니다. 회사 기준으로 진행해도 될까요?" disabled>AI 워크숍 제안</button>
+            <button type="button" data-report="20명이 참가하고, 최소 Agent Loop 실습을 하려고요." disabled>실습 조건 보완</button>
+            <button type="button" data-report="지난 5월 사내 AI 워크숍에서는 어떤 문제가 있었나요?" disabled>지난 워크숍 확인</button>
+          </div>
+          <form id="report" class="report">
+            <input id="report-text" aria-label="사장에게 보낼 보고" placeholder="사장님께 보고하기" required disabled autocomplete="off">
+            <button id="send" type="submit" disabled>보내기 <span aria-hidden="true">↑</span></button>
+          </form>
+          <noscript><p class="chat-error">대화하려면 자바스크립트를 켜 주세요.</p></noscript>
+        </div>
+      </main>
+
+      <div class="panel-rail history-rail">
+        <aside class="sidebar history-panel" id="history-panel" aria-labelledby="history-heading" inert>
+          <header class="sidebar-header"><h2 id="history-heading">기록과 근거</h2></header>
+          <div id="messages" class="messages" tabindex="0" aria-label="현재 대화 기록"></div>
+          <div id="history-resizer" class="history-resizer" role="separator" tabindex="0" aria-orientation="vertical"
+            aria-label="기록과 근거 너비 조절" aria-controls="history-panel"></div>
+        </aside>
+      </div>
+
+      <div class="scrim" id="panel-scrim" aria-hidden="true"></div>
+    </div>
+  </div>
+
+  <dialog id="manage-dialog" aria-labelledby="manage-heading">
+    <form id="manage-form">
+      <h2 id="manage-heading"></h2>
+      <p id="delete-description" hidden></p>
+      <label id="title-label" for="conversation-title">대화 제목</label>
+      <input id="conversation-title" required>
+      <p class="chat-error" id="manage-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="manage-cancel" type="button">취소</button>
+        <button id="manage-submit" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
