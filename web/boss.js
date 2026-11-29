@@ -3,8 +3,8 @@ const TOP_MARGIN = 70;
 const poseNames = ["idle", "smile", "hearts", "growl", "roar"];
 const POSE = Object.fromEntries(poseNames.map((name, index) => [name, index]));
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
-// Upper and lower eyelid midpoints in the shared character mesh, near eye first.
-const eyelidPoints = [[37, 39], [41, 43]];
+// This crop covers the changed eye pixels in all five 1024px sprites.
+const blinkCrop = [528, 164, 176, 132];
 
 /* Seconds, target pose, expression strength, head lift, lean in, head tilt.
    The final keyframe holds one texture so the resting pose has a single outline. */
@@ -62,6 +62,18 @@ function loadImage(url) {
   return image.decode().then(() => image);
 }
 
+function makeBlinkAtlas(texturePairs) {
+  const [x, y, width, height] = blinkCrop;
+  const atlas = document.createElement("canvas");
+  atlas.width = width;
+  atlas.height = height * texturePairs.length;
+  const ctx = atlas.getContext("2d");
+  texturePairs.forEach(([, closed], i) => {
+    ctx.drawImage(closed, x, y, width, height, 0, i * height, width, height);
+  });
+  return atlas;
+}
+
 const vertexShader = [
   "attribute vec2 a_position, a_uv0, a_uv1, a_uv2, a_uv3, a_uv4;",
   "varying mediump vec2 v_uv0, v_uv1, v_uv2, v_uv3, v_uv4;",
@@ -75,14 +87,22 @@ const fragmentShader = [
   "precision mediump float;",
   "varying mediump vec2 v_uv0, v_uv1, v_uv2, v_uv3, v_uv4;",
   "uniform sampler2D u_tex0, u_tex1, u_tex2, u_tex3, u_tex4;",
-  "uniform float u_weights[5];",
-  "uniform vec4 u_mouth;",
+  "uniform sampler2D u_blinkAtlas;",
+  "uniform float u_weights[5], u_blink;",
+  "uniform vec4 u_mouth, u_blinkCrop;",
+  "vec4 withBlink(vec4 color, vec2 uv, float pose) {",
+  "  vec2 pixel = uv * 1024.0 - u_blinkCrop.xy;",
+  "  if (u_blink <= 0.0 || any(lessThan(pixel, vec2(0.5))) ||",
+  "      any(greaterThan(pixel, u_blinkCrop.zw - vec2(0.5)))) return color;",
+  "  vec2 atlasUV = (pixel + vec2(0.0, pose * u_blinkCrop.w)) / (u_blinkCrop.zw * vec2(1.0, 5.0));",
+  "  return mix(color, texture2D(u_blinkAtlas, atlasUV), u_blink);",
+  "}",
   "void main() {",
-  "  vec4 resting = texture2D(u_tex0,v_uv0);",
-  "  vec4 smile = texture2D(u_tex1,v_uv1);",
-  "  vec4 delighted = texture2D(u_tex2,v_uv2);",
-  "  vec4 growl = texture2D(u_tex3,v_uv3);",
-  "  vec4 roar = texture2D(u_tex4,v_uv4);",
+  "  vec4 resting = withBlink(texture2D(u_tex0,v_uv0), v_uv0, 0.0);",
+  "  vec4 smile = withBlink(texture2D(u_tex1,v_uv1), v_uv1, 1.0);",
+  "  vec4 delighted = withBlink(texture2D(u_tex2,v_uv2), v_uv2, 2.0);",
+  "  vec4 growl = withBlink(texture2D(u_tex3,v_uv3), v_uv3, 3.0);",
+  "  vec4 roar = withBlink(texture2D(u_tex4,v_uv4), v_uv4, 4.0);",
   "  vec4 weights = pow(vec4(u_weights[0],u_weights[1],u_weights[2],u_weights[3]),vec4(1.4));",
   "  float roarWeight = pow(u_weights[4],1.4);",
   "  float total = dot(weights,vec4(1.0)) + roarWeight;",
@@ -120,7 +140,7 @@ function putAttribute(gl, program, name, data, usage) {
   return buffer;
 }
 
-function makeWebGL(canvas, mesh, textures) {
+function makeWebGL(canvas, mesh, texturePairs) {
   const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true });
   if (!gl) return null;
   const program = prepareProgram(gl);
@@ -128,26 +148,32 @@ function makeWebGL(canvas, mesh, textures) {
   const verts = new Float32Array(2 * order.length);
 
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  textures.forEach((textureImage, i) => {
+  function putTexture(image, unit, name) {
     const texture = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE0+i);
+    gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textureImage);
-    gl.uniform1i(gl.getUniformLocation(program, "u_tex"+i), i);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.uniform1i(gl.getUniformLocation(program, name), unit);
+  }
+  texturePairs.forEach(([open], i) => {
+    putTexture(open, i, "u_tex" + i);
     const uvMap = new Float32Array(order.flatMap(index => mesh.points[index][i].map(value => value/SIZE)));
     putAttribute(gl, program, "a_uv"+i, uvMap, gl.STATIC_DRAW);
   });
+  putTexture(makeBlinkAtlas(texturePairs), texturePairs.length, "u_blinkAtlas");
   const buffer = putAttribute(gl, program, "a_position", verts, gl.DYNAMIC_DRAW);
   const weightUniform = gl.getUniformLocation(program, "u_weights[0]");
+  const blinkUniform = gl.getUniformLocation(program, "u_blink");
+  gl.uniform4fv(gl.getUniformLocation(program, "u_blinkCrop"), blinkCrop);
   gl.uniform4fv(gl.getUniformLocation(program, "u_mouth"), mesh.features.mouth);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 0);
 
-  return (positions, weights) => {
+  return (positions, weights, blink) => {
     for (let i=0; i<order.length; i++) {
       const p = positions[order[i]];
       verts[i*2] = p[0] * (2/SIZE) - 1;
@@ -157,30 +183,33 @@ function makeWebGL(canvas, mesh, textures) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts);
     gl.uniform1fv(weightUniform, weights);
+    gl.uniform1f(blinkUniform, blink);
     gl.drawArrays(gl.TRIANGLES, 0, order.length);
   };
 }
 
-function makeCanvas(canvas, mesh, textures) {
+function makeCanvas(canvas, mesh, texturePairs) {
   const ctx = canvas.getContext("2d");
-  const texturesByPose = textures.map((texture, pose) => mesh.triangles.map(triangle => {
+  const trianglesByPose = poseNames.map((_, pose) => mesh.triangles.map(triangle => {
     const points = triangle.map(index => mesh.points[index][pose]);
     const [[x0,y0],[x1,y1],[x2,y2]] = points;
     const inverse = 1 / ((x1-x0)*(y2-y0)-(x2-x0)*(y1-y0));
-    return { texture, points, inverse };
+    return { points, inverse };
   }));
   const scale = canvas.width / SIZE;
 
-  return (positions, weights) => {
+  return (positions, weights, blink) => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = "lighter";
     for (const [i, weight] of weights.entries()) {
       if (weight < .008) continue;
-      ctx.globalAlpha = weight;
+      const [open, closed] = texturePairs[i];
+      const openWeight = weight * (1 - blink);
+      const closedWeight = weight * blink;
       for (const [j, triangle] of mesh.triangles.entries()) {
         const [[u0,v0],[u1,v1],[u2,v2]] = triangle.map(index => positions[index]);
-        const { texture, points: [[x0,y0],[x1,y1],[x2,y2]], inverse } = texturesByPose[i][j];
+        const { points: [[x0,y0],[x1,y1],[x2,y2]], inverse } = trianglesByPose[i][j];
         const a = ((u1-u0)*(y2-y0)-(u2-u0)*(y1-y0))*inverse;
         const b = ((v1-v0)*(y2-y0)-(v2-v0)*(y1-y0))*inverse;
         const c = ((u2-u0)*(x1-x0)-(u1-u0)*(x2-x0))*inverse;
@@ -194,7 +223,14 @@ function makeCanvas(canvas, mesh, textures) {
         ctx.closePath();
         ctx.clip();
         ctx.transform(a,b,c,d,u0-a*x0-c*y0,v0-b*x0-d*y0);
-        ctx.drawImage(texture,0,0,SIZE,SIZE);
+        if (openWeight > 0) {
+          ctx.globalAlpha = openWeight;
+          ctx.drawImage(open,0,0,SIZE,SIZE);
+        }
+        if (closedWeight > 0) {
+          ctx.globalAlpha = closedWeight;
+          ctx.drawImage(closed,0,0,SIZE,SIZE);
+        }
         ctx.restore();
       }
     }
@@ -204,15 +240,19 @@ function makeCanvas(canvas, mesh, textures) {
 
 export async function makeBoss(canvas, onReactionEnd) {
   const art = new URL("./assets/upper-body/", import.meta.url);
-  const [textures, mesh] = await Promise.all([
-    Promise.all(poseNames.map(name => loadImage(new URL(name+".webp", art)))),
+  const [texturePairs, mesh] = await Promise.all([
+    Promise.all(poseNames.map(name => {
+      const open = loadImage(new URL(name + ".webp", art));
+      const closed = loadImage(new URL(name + "-eyes-closed.webp", art)).catch(() => open);
+      return Promise.all([open, closed]);
+    })),
     fetch(new URL("mesh.json", art)).then(response => {
       if (!response.ok) throw Error("Unable to load the upper-body mesh.");
       return response.json();
     }),
   ]);
-  const renderGL = makeWebGL(canvas, mesh, textures);
-  const render = renderGL || makeCanvas(canvas, mesh, textures);
+  const renderGL = makeWebGL(canvas, mesh, texturePairs);
+  const render = renderGL || makeCanvas(canvas, mesh, texturePairs);
   canvas.dataset.renderer = renderGL ? "webgl" : "canvas";
   const start = performance.now()/1000;
   let mode = "idle";
@@ -258,12 +298,12 @@ export async function makeBoss(canvas, onReactionEnd) {
     const to = animating || (isThinking && !reduced) ? sample(keys, elapsed) : restingPose;
     const catchup = reduced ? 1 : smooth(Math.min(1,elapsed/.19));
     out = catchup < 1 ? interpolatePose(from, to, catchup) : to;
-    if (!reduced && now > nextBlink && (!animating || mode === "smile")) {
+    if (!reduced && now > nextBlink) {
       blinkStart = now;
       nextBlink = now + 3.2 + .9*Math.sin(time*1.73) + .55*Math.cos(time*.63);
     }
     const blinkTime = now - blinkStart;
-    const blink = reduced || blinkTime > .23 ? 0 : smooth(Math.sin(Math.PI*blinkTime/.23));
+    const blink = reduced ? 0 : smooth(Math.max(0, Math.min(1, blinkTime/.05, (.18-blinkTime)/.07)));
     const breath = reduced ? 0 : Math.sin(time*1.85);
     const sway = reduced ? 0 : Math.sin(time*1.16)*2.2;
     const gesture = reduced ? 0 : out.tilt + sway;
@@ -298,21 +338,7 @@ export async function makeBoss(canvas, onReactionEnd) {
       shape[0] = x;
       shape[1] = y;
     }
-    // The hearts artwork already has closed eyes at the peak of the reaction.
-    const closure = blink * (1 - out.textureWeights[POSE.hearts]);
-    if (closure > 0) {
-      for (const [upperIndex, lowerIndex] of eyelidPoints) {
-        const upper = positions[upperIndex];
-        const lower = positions[lowerIndex];
-        for (let axis = 0; axis < upper.length; axis++) {
-          const gap = lower[axis] - upper[axis];
-          // Leave a narrow line so the eyelid triangles keep their shape.
-          upper[axis] += gap * closure * .65;
-          lower[axis] -= gap * closure * .30;
-        }
-      }
-    }
-    render(positions, out.textureWeights);
+    render(positions, out.textureWeights, blink);
     if (reactionPlaying && (reduced || elapsed >= restingPose.time)) {
       reactionPlaying = false;
       onReactionEnd();
