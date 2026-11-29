@@ -1,14 +1,13 @@
 import { reactToAnswer, setBossPose } from "./boss-reactions.js";
 
 const byId = id => document.getElementById(id);
-const appHeader = byId("app-header");
+const layout = byId("layout");
 const office = byId("office");
 const panelScrim = byId("panel-scrim");
 const narrow = matchMedia("(max-width: 1050px)");
 const panels = Object.fromEntries(["sessions", "history"].map(name => [name, {
   body: byId(name + "-panel"),
   toggle: byId(name + "-toggle"),
-  close: byId(name + "-close"),
   desktopOpen: true,
 }]));
 let drawer = null;
@@ -17,26 +16,25 @@ let drawerTrigger = null;
 function syncPanels() {
   for (const [name, panel] of Object.entries(panels)) {
     const open = narrow.matches ? drawer === name : panel.desktopOpen;
-    panel.body.hidden = !open;
+    layout.classList.toggle(name + "-open", open);
+    panel.body.inert = !open;
     panel.toggle.setAttribute("aria-expanded", String(open));
   }
-  const modalPanel = narrow.matches && drawer !== null;
-  panelScrim.hidden = !modalPanel;
-  appHeader.inert = modalPanel;
-  office.inert = modalPanel;
+  layout.classList.toggle("drawer-open", narrow.matches && drawer !== null);
+  office.inert = narrow.matches && drawer !== null;
 }
 
 function openPanel(name, open, trigger = panels[name].toggle) {
   const panel = panels[name];
-  const wasHidden = panel.body.hidden;
+  const wasClosed = panel.body.inert;
   if (narrow.matches) {
     if (open) drawerTrigger = trigger;
     drawer = open ? name : null;
   } else panel.desktopOpen = open;
   syncPanels();
   if (open) {
-    if (wasHidden && name === "history") messages.scrollTop = messages.scrollHeight;
-    panel.close.focus();
+    if (wasClosed && name === "history") messages.scrollTop = messages.scrollHeight;
+    panel.toggle.focus({ preventScroll: true });
   } else {
     (narrow.matches && drawerTrigger?.isConnected ? drawerTrigger : panel.toggle).focus();
     drawerTrigger = null;
@@ -44,10 +42,11 @@ function openPanel(name, open, trigger = panels[name].toggle) {
 }
 
 for (const [name, panel] of Object.entries(panels)) {
-  panel.toggle.addEventListener("click", () => openPanel(name, panel.body.hidden));
-  panel.close.addEventListener("click", () => openPanel(name, false));
+  panel.toggle.addEventListener("click", () => openPanel(name, panel.body.inert));
 }
-panelScrim.addEventListener("click", () => openPanel(drawer, false));
+panelScrim.addEventListener("click", () => {
+  if (drawer) openPanel(drawer, false);
+});
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && drawer && !byId("manage-dialog").open) openPanel(drawer, false);
 });
@@ -56,9 +55,86 @@ narrow.addEventListener("change", () => {
   drawer = null;
   drawerTrigger = null;
   syncPanels();
-  if (focusedPanel && panels[focusedPanel].body.hidden) panels[focusedPanel].toggle.focus();
+  if (focusedPanel && panels[focusedPanel].body.inert) panels[focusedPanel].toggle.focus();
 });
 syncPanels();
+
+const resizer = byId("history-resizer");
+const preferredWidths = { desktop: undefined, drawer: undefined };
+let historyDrag;
+for (const mode of Object.keys(preferredWidths)) {
+  try {
+    preferredWidths[mode] = Number(localStorage.getItem("beoreok-history-width-" + mode)) || undefined;
+  } catch {
+    // The current width can still be adjusted when browser storage is blocked.
+  }
+}
+
+function historyDimensions() {
+  const mode = narrow.matches ? "drawer" : "desktop";
+  const min = mode === "drawer" ? Math.min(280, Math.round(innerWidth * .72)) : 280;
+  const max = Math.floor(Math.min(720, mode === "drawer" ? innerWidth - 22 : innerWidth * .47));
+  const defaultWidth = mode === "drawer" ? Math.min(520, max) : Math.min(400, innerWidth * .24);
+  const width = Math.min(max, Math.max(min, Math.round(preferredWidths[mode] ?? defaultWidth)));
+  return { mode, min, max, width };
+}
+
+function updateHistoryWidth() {
+  const { min, max, width } = historyDimensions();
+  layout.style.setProperty("--history-width", width + "px");
+  resizer.setAttribute("aria-valuemin", min);
+  resizer.setAttribute("aria-valuemax", max);
+  resizer.setAttribute("aria-valuenow", width);
+}
+
+function saveHistoryWidth(mode) {
+  if (preferredWidths[mode] === undefined) return;
+  try {
+    localStorage.setItem("beoreok-history-width-" + mode, String(preferredWidths[mode]));
+  } catch {
+    // Width still applies for the current page.
+  }
+}
+
+function resizeHistory(width) {
+  const { mode, min, max } = historyDimensions();
+  preferredWidths[mode] = Math.min(max, Math.max(min, Math.round(width)));
+  updateHistoryWidth();
+  return mode;
+}
+
+resizer.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || historyDrag) return;
+  resizer.setPointerCapture(event.pointerId);
+  const { mode, width } = historyDimensions();
+  historyDrag = { pointerId: event.pointerId, startX: event.clientX, mode, width };
+  layout.classList.add("resizing");
+});
+resizer.addEventListener("pointermove", event => {
+  if (historyDrag?.pointerId !== event.pointerId) return;
+  if (historyDrag.mode !== historyDimensions().mode) return;
+  resizeHistory(historyDrag.width + historyDrag.startX - event.clientX);
+});
+resizer.addEventListener("lostpointercapture", event => {
+  if (historyDrag?.pointerId !== event.pointerId) return;
+  saveHistoryWidth(historyDrag.mode);
+  historyDrag = null;
+  layout.classList.remove("resizing");
+});
+resizer.addEventListener("keydown", event => {
+  const { min, max, width } = historyDimensions();
+  const widths = {
+    ArrowLeft: width + 24,
+    ArrowRight: width - 24,
+    Home: min,
+    End: max,
+  };
+  if (!(event.key in widths)) return;
+  event.preventDefault();
+  saveHistoryWidth(resizeHistory(widths[event.key]));
+});
+window.addEventListener("resize", updateHistoryWidth);
+updateHistoryWidth();
 
 const sessionsList = byId("sessions");
 const sessionsEmpty = byId("sessions-empty");
@@ -67,6 +143,8 @@ const reportRecovery = byId("report-recovery");
 const newChat = byId("new-chat");
 const heading = byId("conversation-heading");
 const messages = byId("messages");
+const pendingReport = byId("pending-report");
+const pendingText = byId("pending-text");
 const latest = byId("latest");
 const reaction = byId("reaction");
 const showEvidence = byId("show-evidence");
@@ -84,6 +162,8 @@ let listVersion = 0;
 let config;
 let configLoading = false;
 let configError = "";
+const thinkingLines = ["흠…", "어디 보자…", "가만, 좀 보자…", "그래, 잠깐만…"];
+let nextThinkingLine = 0;
 
 function getSession(id, created = false) {
   if (!sessions.has(id)) {
@@ -243,12 +323,13 @@ function sourceHeading(source) {
   return anchor;
 }
 
-function evidenceDetails(turn) {
+function evidenceDetails(turn, expanded) {
   const details = node("details", "sources");
   details.id = "evidence-" + turn.id;
   details.dataset.evidence = turn.id;
+  details.open = expanded.has(turn.id);
   details.append(node("summary", null, "상세 근거"));
-  for (const finding of turn.answer.findings) {
+  for (const [index, finding] of turn.answer.findings.entries()) {
     const item = node("div", "finding");
     item.append(node("p", "finding-text", finding.text));
     const groups = new Map();
@@ -258,14 +339,19 @@ function evidenceDetails(turn) {
       if (!groups.has(excerpt.source_id)) groups.set(excerpt.source_id, []);
       groups.get(excerpt.source_id).push(excerpt);
     }
-    for (const excerpts of groups.values()) {
-      const source = node("section", "source");
-      source.append(sourceHeading(excerpts[0]));
+    for (const [sourceId, excerpts] of groups) {
+      const source = node("details", "source");
+      source.dataset.evidence = [turn.id, index, sourceId].join(":");
+      source.open = expanded.has(source.dataset.evidence);
+      const summary = node("summary", "source-heading");
+      summary.append(sourceHeading(excerpts[0]));
+      const quotes = node("div", "source-excerpts");
       for (const excerpt of excerpts) {
         const location = [excerpt.department, excerpt.locator, excerpt.section].filter(Boolean).join(" · ");
-        if (location) source.append(node("small", null, location));
-        source.append(node("blockquote", null, excerpt.text));
+        if (location) quotes.append(node("small", null, location));
+        quotes.append(node("blockquote", null, excerpt.text));
       }
+      source.append(summary, quotes);
       item.append(source);
     }
     details.append(item);
@@ -301,17 +387,15 @@ function renderHistory() {
     const answer = message(label ? "버럭사장 · " + label : "버럭사장", turn.answer.reply, "is-boss");
     appendQuestions(answer, turn.answer.follow_up_questions);
     if (turn.answer.findings.length) {
-      const evidence = evidenceDetails(turn);
-      evidence.open = expanded.has(turn.id);
-      answer.append(evidence);
+      answer.append(evidenceDetails(turn, expanded));
     }
     group.append(answer);
     records.append(group);
   }
   if (active.request) {
-    const pendingReport = message("나", active.request.message, "is-user");
-    pendingReport.append(node("small", "muted", active.request.pending ? "검토 중" : "답변 대기"));
-    records.append(pendingReport);
+    const report = message("나", active.request.message, "is-user");
+    report.append(node("small", "muted", active.request.pending ? "답변 대기 중" : "답변 대기"));
+    records.append(report);
   } else if (!active.turns.length) {
     records.append(node("p", "muted", active.loading
       ? "대화 기록을 불러오는 중…"
@@ -327,13 +411,15 @@ function renderConversation() {
   renderHistory();
   const turn = active.turns.at(-1);
   const busy = Boolean(active.request?.pending);
-  const text = busy ? "보고를 검토하는 중…" : (turn?.answer.reply || config?.greeting);
+  const text = busy ? active.request.filler : (turn?.answer.reply || config?.greeting);
+  pendingReport.hidden = !active.request;
+  pendingText.textContent = active.request?.message || "";
   latest.replaceChildren(node("p", null, active.loading
     ? "대화 기록을 불러오는 중…"
     : text || "사장실을 불러오는 중…"));
   if (turn && !busy) appendQuestions(latest, turn.answer.follow_up_questions);
   latest.scrollTop = 0;
-  reaction.textContent = busy ? "검토 중" : (config?.emotions[turn?.answer.emotion] || "");
+  reaction.textContent = busy ? "" : (config?.emotions[turn?.answer.emotion] || "");
   reaction.hidden = !reaction.textContent;
   showEvidence.hidden = busy || !turn?.answer.findings.length;
 
@@ -392,6 +478,8 @@ async function loadHistory(session) {
 async function runTurn(session, request) {
   request.pending = true;
   request.error = "";
+  request.filler = thinkingLines[nextThinkingLine];
+  nextThinkingLine = (nextThinkingLine + 1) % thinkingLines.length;
   if (session === active) {
     setBossPose("thinking");
     renderConversation();
@@ -543,8 +631,9 @@ showEvidence.addEventListener("click", () => {
   if (!details) return;
   openPanel("history", true, showEvidence);
   details.open = true;
-  details.querySelector("summary").focus({ preventScroll: true });
-  details.scrollIntoView({ block: "nearest" });
+  const summary = details.querySelector("summary");
+  summary.focus({ preventScroll: true });
+  messages.scrollTop += summary.getBoundingClientRect().top - messages.getBoundingClientRect().top - 12;
 });
 retry.addEventListener("click", () => {
   if (active.loading) return;

@@ -22,29 +22,28 @@
       </button>
     </header>
 
-    <div class="layout">
-      <aside class="sidebar sessions-panel" id="sessions-panel" aria-labelledby="sessions-heading" hidden>
-        <header class="sidebar-header">
-          <h2 id="sessions-heading">대화 목록</h2>
-          <button class="icon-button" id="sessions-close" type="button" aria-label="대화 목록 접기">×</button>
-        </header>
-        <button class="new-chat" id="new-chat" type="button"><span aria-hidden="true">+</span> 새 대화</button>
-        <div class="session-scroll">
-          <p class="muted" id="sessions-empty">대화 목록을 불러오는 중…</p>
-          <div class="panel-notice" id="sessions-notice" hidden>
-            <p role="alert">대화 목록을 불러오지 못했어요.</p>
-            <button id="sessions-retry" type="button" class="text-button">다시 시도</button>
+    <div class="layout" id="layout">
+      <div class="panel-rail sessions-rail">
+        <aside class="sidebar sessions-panel" id="sessions-panel" aria-labelledby="sessions-heading" inert>
+          <header class="sidebar-header"><h2 id="sessions-heading">대화 목록</h2></header>
+          <button class="new-chat" id="new-chat" type="button"><span aria-hidden="true">+</span> 새 대화</button>
+          <div class="session-scroll">
+            <p class="muted" id="sessions-empty">대화 목록을 불러오는 중…</p>
+            <div class="panel-notice" id="sessions-notice" hidden>
+              <p role="alert">대화 목록을 불러오지 못했어요.</p>
+              <button id="sessions-retry" type="button" class="text-button">다시 시도</button>
+            </div>
+            <ul id="sessions" class="session-list"></ul>
+            <div id="report-recovery" class="report-recovery" hidden></div>
           </div>
-          <ul id="sessions" class="session-list"></ul>
-          <div id="report-recovery" class="report-recovery" hidden></div>
-        </div>
-        <details class="settings">
-          <summary>설정</summary>
-          <button id="sound" class="sound" type="button" aria-label="효과음" aria-pressed="false">
-            <span>효과음</span> <b aria-hidden="true">끔</b>
-          </button>
-        </details>
-      </aside>
+          <details class="settings">
+            <summary>설정</summary>
+            <button id="sound" class="sound" type="button" aria-label="효과음" aria-pressed="false">
+              <span>효과음</span> <b aria-hidden="true">끔</b>
+            </button>
+          </details>
+        </aside>
+      </div>
 
       <main class="office" id="office" aria-labelledby="conversation-heading">
         <header class="office-header"><h1 id="conversation-heading">새 대화</h1></header>
@@ -55,15 +54,21 @@
             <img id="boss-still" class="boss-still" src="/ui/assets/upper-body/idle.webp" alt="양복을 입고 팔짱을 낀 사자 사장">
             <div class="effects" id="effects" aria-hidden="true"></div>
           </section>
-          <div class="speech">
-            <header class="speech-header">
-              <span class="speaker">버럭사장</span>
-              <span class="reaction" id="reaction" hidden></span>
-            </header>
-            <div id="latest" class="speech-content" aria-live="polite" tabindex="0">
-              <p>사장실을 불러오는 중…</p>
+          <div class="exchange">
+            <div class="pending-report" id="pending-report" hidden>
+              <span class="author">나</span>
+              <p id="pending-text" tabindex="0"></p>
             </div>
-            <button id="show-evidence" type="button" class="evidence-link" hidden>근거 보기 <span aria-hidden="true">→</span></button>
+            <div class="speech">
+              <header class="speech-header">
+                <span class="speaker">버럭사장</span>
+                <span class="reaction" id="reaction" hidden></span>
+              </header>
+              <div id="latest" class="speech-content" aria-live="polite" tabindex="0">
+                <p>사장실을 불러오는 중…</p>
+              </div>
+              <button id="show-evidence" type="button" class="evidence-link" hidden>근거 보기 <span aria-hidden="true">→</span></button>
+            </div>
           </div>
         </div>
         <div class="composer">
@@ -84,15 +89,16 @@
         </div>
       </main>
 
-      <aside class="sidebar history-panel" id="history-panel" aria-labelledby="history-heading" hidden>
-        <header class="sidebar-header">
-          <h2 id="history-heading">기록과 근거</h2>
-          <button class="icon-button" id="history-close" type="button" aria-label="기록과 근거 접기">×</button>
-        </header>
-        <div id="messages" class="messages" tabindex="0" aria-label="현재 대화 기록"></div>
-      </aside>
+      <div class="panel-rail history-rail">
+        <aside class="sidebar history-panel" id="history-panel" aria-labelledby="history-heading" inert>
+          <header class="sidebar-header"><h2 id="history-heading">기록과 근거</h2></header>
+          <div id="messages" class="messages" tabindex="0" aria-label="현재 대화 기록"></div>
+          <div id="history-resizer" class="history-resizer" role="separator" tabindex="0" aria-orientation="vertical"
+            aria-label="기록과 근거 너비 조절" aria-controls="history-panel"></div>
+        </aside>
+      </div>
 
-      <div class="scrim" id="panel-scrim" hidden></div>
+      <div class="scrim" id="panel-scrim" aria-hidden="true"></div>
     </div>
   </div>
 
