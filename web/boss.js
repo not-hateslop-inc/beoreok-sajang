@@ -5,7 +5,7 @@ const POSE = Object.fromEntries(poseNames.map((name, index) => [name, index]));
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
 
 /* Seconds, target pose, expression strength, head lift, lean in, head tilt.
-   The final keyframe is the expression held after the reaction. */
+   The final keyframe holds one texture so the resting pose has a single outline. */
 const choreography = {
   idle: [[0,"idle",0,0,0,0], [.19,"idle",0,-5,0,-3], [.36,"idle",0,3,1,1.4], [.72,"idle",0,0,0,0]],
   smile: [[0,"idle",0,0,0,0], [.20,"smile",.67,3,4,-2], [.48,"smile",1,5,5,-8], [1.32,"smile",.78,3,4,-5], [2.03,"smile",.62,2,2,-2]],
@@ -18,16 +18,31 @@ const thinking = [[0,"idle",0,0,0,0], [.36,"growl",.13,-4,1,-6], [.69,"growl",.0
 const mix = (a, b, t) => a + (b-a)*t;
 const smooth = t => t*t*(3 - 2*t);
 
-function profile(key) {
+function profile(key, singleTexture = false) {
   const [time, name, strength, lift, lean, tilt] = key;
   const weights = new Float32Array(poseNames.length);
   weights[0] = 1 - strength;
   weights[POSE[name]] += strength;
-  return { time, weights, lift, lean, tilt };
+  const textureWeights = singleTexture ? new Float32Array(poseNames.length) : weights;
+  if (singleTexture) textureWeights[POSE[name]] = 1;
+  return { time, weights, textureWeights, lift, lean, tilt };
 }
 
-for (const name of poseNames) choreography[name] = choreography[name].map(profile);
-const thinkingMotion = thinking.map(profile);
+for (const name of poseNames) {
+  const keys = choreography[name];
+  choreography[name] = keys.map((key, index) => profile(key, index === keys.length - 1));
+}
+const thinkingMotion = thinking.map(key => profile(key));
+
+function interpolatePose(from, to, progress) {
+  return {
+    weights: from.weights.map((value, i) => mix(value, to.weights[i], progress)),
+    textureWeights: from.textureWeights.map((value, i) => mix(value, to.textureWeights[i], progress)),
+    lift: mix(from.lift, to.lift, progress),
+    lean: mix(from.lean, to.lean, progress),
+    tilt: mix(from.tilt, to.tilt, progress),
+  };
+}
 
 function sample(keys, elapsed) {
   const end = keys[keys.length-1];
@@ -36,12 +51,7 @@ function sample(keys, elapsed) {
   const from = keys[index-1];
   const to = keys[index];
   const progress = smooth((elapsed-from.time)/(to.time-from.time));
-  return {
-    weights: from.weights.map((value, i) => mix(value, to.weights[i], progress)),
-    lift: mix(from.lift, to.lift, progress),
-    lean: mix(from.lean, to.lean, progress),
-    tilt: mix(from.tilt, to.tilt, progress),
-  };
+  return interpolatePose(from, to, progress);
 }
 
 function loadImage(url) {
@@ -257,12 +267,7 @@ export async function makeBoss(canvas, onReactionEnd) {
     const animating = reactionPlaying && !reduced;
     const to = animating || (isThinking && !reduced) ? sample(keys, elapsed) : restingPose;
     const catchup = reduced ? 1 : smooth(Math.min(1,elapsed/.19));
-    out = {
-      weights: from.weights.map((value,i) => mix(value, to.weights[i], catchup)),
-      lift: mix(from.lift, to.lift, catchup),
-      lean: mix(from.lean, to.lean, catchup),
-      tilt: mix(from.tilt, to.tilt, catchup),
-    };
+    out = catchup < 1 ? interpolatePose(from, to, catchup) : to;
     if (!reduced && now > nextBlink && (!animating || mode === "smile")) {
       blinkStart = now;
       nextBlink = now + 3.2 + .9*Math.sin(time*1.73) + .55*Math.cos(time*.63);
@@ -304,7 +309,7 @@ export async function makeBoss(canvas, onReactionEnd) {
       shape[0] = x;
       shape[1] = y;
     }
-    render(positions, weights, blink);
+    render(positions, out.textureWeights, blink);
     if (reactionPlaying && (reduced || elapsed >= restingPose.time)) {
       reactionPlaying = false;
       onReactionEnd();
