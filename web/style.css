@@ -288,6 +288,9 @@ p.muted { margin: 7px 4px; }
   grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   padding-inline: clamp(12px, 2.5vw, 42px);
+  background:
+    linear-gradient(180deg, #20161526, transparent 42%, #1c131229),
+    url("./assets/office-background.webp") center 57% / cover no-repeat;
 }
 .stage {
   position: relative;
@@ -296,26 +299,15 @@ p.muted { margin: 7px 4px; }
   min-height: 0;
   min-width: 0;
   container-type: size;
-  --glow: #e28c384a;
-  --halo: #c56c3033;
+  --glow: #e2a16728;
 }
-.stage[data-reaction="hearts"] { --glow: #ff8c865b; --halo: #f87d7941; }
-.stage[data-reaction="growl"], .stage[data-reaction="roar"] { --glow: #f47a3a7a; --halo: #ff7b3c4d; }
+.stage[data-reaction="hearts"] { --glow: #ff8c864b; }
+.stage[data-reaction="growl"], .stage[data-reaction="roar"] { --glow: #f47a3a56; }
 .scenery {
   position: absolute;
   inset: 6% -10% 0 -9%;
   pointer-events: none;
   background: radial-gradient(ellipse at 50% 56%, var(--glow), transparent 66%);
-}
-.scenery::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: .55;
-  background:
-    radial-gradient(circle, #ffb17770 1px, transparent 1.5px) 0 0 / 8px 8px,
-    repeating-radial-gradient(ellipse at 50% 56%, transparent 0 79px, var(--halo) 80px 81px);
-  mask-image: radial-gradient(ellipse at 50% 56%, transparent 34%, #000 58%, transparent 73%);
 }
 #boss, .boss-still {
   position: absolute;
@@ -605,6 +597,7 @@ dialog .chat-error { margin-top: 8px; }
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
     padding: 0 14px 12px;
+    background-position: center, 18% center;
   }
   #boss, .boss-still { left: 50%; width: min(106%, 102cqh, 420px); }
   .exchange { width: 100%; max-height: min(42dvh, 300px); margin: 0; gap: 9px; }
