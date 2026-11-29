@@ -4,13 +4,14 @@ const poseNames = ["idle", "smile", "hearts", "growl", "roar"];
 const POSE = Object.fromEntries(poseNames.map((name, index) => [name, index]));
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
 
-/* Seconds, target pose, expression strength, head lift, lean in, head tilt. */
+/* Seconds, target pose, expression strength, head lift, lean in, head tilt.
+   The final keyframe is the expression held after the reaction. */
 const choreography = {
   idle: [[0,"idle",0,0,0,0], [.19,"idle",0,-5,0,-3], [.36,"idle",0,3,1,1.4], [.72,"idle",0,0,0,0]],
-  smile: [[0,"idle",0,0,0,0], [.20,"smile",.67,3,4,-2], [.48,"smile",1,5,5,-8], [1.32,"smile",.78,3,4,-5], [2.03,"idle",0,0,0,0]],
-  hearts: [[0,"idle",0,0,0,0], [.16,"smile",.65,-4,0,4], [.41,"hearts",1,13,7,-11], [.72,"hearts",.87,5,6,7], [1.02,"hearts",1,11,8,-5], [1.58,"hearts",.72,4,3,-3], [2.25,"idle",0,0,0,0]],
-  growl: [[0,"idle",0,0,0,0], [.23,"growl",.76,-7,4,5], [.52,"growl",1,-12,8,-4], [.72,"growl",.89,-10,7,3], [1.14,"growl",.9,-9,6,2], [1.83,"idle",0,0,0,0]],
-  roar: [[0,"idle",0,0,0,0], [.18,"growl",.75,-13,0,-6], [.41,"growl",1,-9,3,7], [.68,"roar",1,11,37,-10], [.85,"roar",.91,9,30,5], [1.02,"roar",1,10,29,-3], [1.41,"roar",.72,1,19,2], [1.83,"growl",.50,-4,6,-3], [2.55,"idle",0,0,0,0]],
+  smile: [[0,"idle",0,0,0,0], [.20,"smile",.67,3,4,-2], [.48,"smile",1,5,5,-8], [1.32,"smile",.78,3,4,-5], [2.03,"smile",.62,2,2,-2]],
+  hearts: [[0,"idle",0,0,0,0], [.16,"smile",.65,-4,0,4], [.41,"hearts",1,13,7,-11], [.72,"hearts",.87,5,6,7], [1.02,"hearts",1,11,8,-5], [1.58,"hearts",.72,4,3,-3], [2.25,"smile",1,4,3,-3]],
+  growl: [[0,"idle",0,0,0,0], [.23,"growl",.76,-7,4,5], [.52,"growl",1,-12,8,-4], [.72,"growl",.89,-10,7,3], [1.14,"growl",.9,-9,6,2], [1.83,"growl",.52,-3,2,1]],
+  roar: [[0,"idle",0,0,0,0], [.18,"growl",.75,-13,0,-6], [.41,"growl",1,-9,3,7], [.68,"roar",1,11,37,-10], [.85,"roar",.91,9,30,5], [1.02,"roar",1,10,29,-3], [1.41,"roar",.72,1,19,2], [1.83,"growl",.91,-6,7,-3], [2.55,"growl",.81,-4,5,-2]],
 };
 const thinking = [[0,"idle",0,0,0,0], [.36,"growl",.13,-4,1,-6], [.69,"growl",.09,-3,1,-2]];
 
@@ -26,7 +27,7 @@ function profile(key) {
 }
 
 for (const name of poseNames) choreography[name] = choreography[name].map(profile);
-const waitingMotion = thinking.map(profile);
+const thinkingMotion = thinking.map(profile);
 
 function sample(keys, elapsed) {
   const end = keys[keys.length-1];
@@ -197,7 +198,7 @@ function makeCanvas(canvas, mesh, textures) {
   };
 }
 
-export async function makeBoss(canvas, onPoseEnd) {
+export async function makeBoss(canvas, onReactionEnd) {
   const art = new URL("./assets/upper-body/", import.meta.url);
   const [textures, mesh] = await Promise.all([
     Promise.all(poseNames.map(name => loadImage(new URL(name+".webp", art)))),
@@ -210,7 +211,8 @@ export async function makeBoss(canvas, onPoseEnd) {
   const render = renderGL || makeCanvas(canvas, mesh, textures);
   canvas.dataset.renderer = renderGL ? "webgl" : "canvas";
   const start = performance.now()/1000;
-  let mode = "waiting";
+  let mode = "idle";
+  let reactionPlaying = false;
   let out = choreography.idle[0];
   let from = out;
   let began = start - 1;
@@ -234,8 +236,9 @@ export async function makeBoss(canvas, onPoseEnd) {
     return { head, rim: i < mesh.boundaryCount ? 0 : rim, shoulder, arm, eyelid: Math.max(0,1-eyeDistance/1.38) };
   });
 
-  function play(next) {
+  function play(next, { animate = false } = {}) {
     mode = next;
+    reactionPlaying = animate;
     from = out;
     began = performance.now()/1000;
   }
@@ -248,16 +251,19 @@ export async function makeBoss(canvas, onPoseEnd) {
     const dt = Math.min(.05, Math.max(0, now-previous));
     previous = now;
     const reduced = motionPreference.matches;
-    const keys = choreoFor(mode);
-    const to = sample(keys, elapsed);
-    const catchup = smooth(Math.min(1,elapsed/.19));
+    const isThinking = mode === "thinking";
+    const keys = isThinking ? thinkingMotion : choreography[mode];
+    const restingPose = keys.at(-1);
+    const animating = reactionPlaying && !reduced;
+    const to = animating || (isThinking && !reduced) ? sample(keys, elapsed) : restingPose;
+    const catchup = reduced ? 1 : smooth(Math.min(1,elapsed/.19));
     out = {
       weights: from.weights.map((value,i) => mix(value, to.weights[i], catchup)),
       lift: mix(from.lift, to.lift, catchup),
       lean: mix(from.lean, to.lean, catchup),
       tilt: mix(from.tilt, to.tilt, catchup),
     };
-    if (!reduced && now > nextBlink && (mode === "waiting" || mode === "thinking" || mode === "smile")) {
+    if (!reduced && now > nextBlink && (!animating || mode === "smile")) {
       blinkStart = now;
       nextBlink = now + 3.2 + .9*Math.sin(time*1.73) + .55*Math.cos(time*.63);
     }
@@ -268,9 +274,8 @@ export async function makeBoss(canvas, onPoseEnd) {
     const gesture = reduced ? 0 : out.tilt + sway;
     mane = mix(mane, gesture, 1-Math.exp(-dt*7.2));
     const lag = mane-gesture;
-    const tremor = reduced ? 0 : (out.weights[3]+out.weights[4]*1.25) * Math.sin(time*46) * 1.05;
-    const held = reduced && mode !== "waiting" && mode !== "thinking" && elapsed > .16 && elapsed < keys.at(-1).time;
-    const weights = held ? profile([0,mode,1,0,0,0]).weights : out.weights;
+    const weights = out.weights;
+    const tremor = animating ? (weights[3]+weights[4]*1.25) * Math.sin(time*46) * 1.05 : 0;
 
     const [, approval, delight, grumble, shout] = weights;
     const shoulderLift = -3*approval + 8*delight + 5.5*grumble + 7*shout;
@@ -300,18 +305,10 @@ export async function makeBoss(canvas, onPoseEnd) {
       shape[1] = y;
     }
     render(positions, weights, blink);
-    if (mode !== "waiting" && mode !== "thinking" && elapsed >= keys.at(-1).time) {
-      mode = "waiting";
-      began = now - 1;
-      from = choreography.idle[0];
-      onPoseEnd();
+    if (reactionPlaying && (reduced || elapsed >= restingPose.time)) {
+      reactionPlaying = false;
+      onReactionEnd();
     }
-  }
-
-  function choreoFor(current) {
-    if (current === "waiting") return [choreography.idle[0]];
-    if (current === "thinking") return waitingMotion;
-    return choreography[current];
   }
 
   requestAnimationFrame(tick);

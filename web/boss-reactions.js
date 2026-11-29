@@ -121,32 +121,44 @@ function playSound(reaction, offset) {
   schedule(source,time);
 }
 
+const emotionPoses = {
+  gentle_smile: "smile",
+  neutral: "idle",
+  hearts: "hearts",
+  growl: "growl",
+  roar: "roar",
+  thinking: "thinking",
+};
+const stillPoses = { hearts: "smile", roar: "growl", thinking: "idle" };
 let boss;
-let pose = "waiting";
+let pose = "idle";
+let playReaction = false;
 
 makeBoss(canvas, () => {
+  playReaction = false;
   stage.dataset.reaction = "idle";
   effects.replaceChildren();
 }).then(player => {
   boss = player;
   canvas.hidden = false;
   still.hidden = true;
-  boss.play(pose);
+  if (playReaction) stage.dataset.reaction = pose;
+  boss.play(pose, { animate: playReaction });
 }).catch(error => {
   console.error("캐릭터 모션을 불러오지 못했어요.", error);
 });
 
-export function setBossPose(next) {
-  pose = next;
-  stage.dataset.reaction = next === "waiting" ? "idle" : next;
+export function setBossPose(emotion, { animate = false } = {}) {
+  pose = Object.hasOwn(emotionPoses, emotion) ? emotionPoses[emotion] : "idle";
+  playReaction = animate;
+  stage.dataset.reaction = pose === "thinking" || (boss && animate) ? pose : "idle";
   effects.replaceChildren();
   stopAudio();
-  boss?.play(pose);
-}
+  if (boss) boss.play(pose, { animate });
+  else still.src = new URL("./assets/upper-body/" + (stillPoses[pose] || pose) + ".webp", import.meta.url);
 
-export function reactToAnswer(emotion) {
-  const motion = { gentle_smile: "smile", neutral: "idle" }[emotion] || emotion;
-  setBossPose(motion);
-  if (boss) bursts(motion);
-  playSound(motion, soundOffsets[motion]);
+  if (animate) {
+    if (boss) bursts(pose);
+    playSound(pose, soundOffsets[pose]);
+  }
 }
