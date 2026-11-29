@@ -1,165 +1,230 @@
-import { makeBoss } from "./boss.js";
+import { reactToAnswer, setBossPose } from "./boss-reactions.js";
 
-const stage = document.querySelector("#stage");
-const canvas = document.querySelector("#boss");
-const status = document.querySelector("#stage-status");
-const effects = document.querySelector("#effects");
-const messages = document.querySelector("#messages");
-const form = document.querySelector("#report");
-const field = document.querySelector("#report-text");
-const sendButton = document.querySelector("#send");
-const examples = [...document.querySelectorAll("[data-report]")];
-const soundButton = document.querySelector("#sound");
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const byId = id => document.getElementById(id);
+const appHeader = byId("app-header");
+const office = byId("office");
+const panelScrim = byId("panel-scrim");
+const narrow = matchMedia("(max-width: 1050px)");
+const panels = Object.fromEntries(["sessions", "history"].map(name => [name, {
+  body: byId(name + "-panel"),
+  toggle: byId(name + "-toggle"),
+  close: byId(name + "-close"),
+  desktopOpen: true,
+}]));
+let drawer = null;
+let drawerTrigger = null;
 
-const notice = document.querySelector("#chat-notice");
-const errorText = document.querySelector("#chat-error");
-const retry = document.querySelector("#retry");
-const soundOffsets = { hearts: .32, growl: .29, roar: .57 };
-const conversationId = crypto.randomUUID();
-
-function indicate(reaction, label) {
-  stage.dataset.reaction = reaction;
-  status.textContent = label;
-}
-
-function appendMessage(who, text, extra, emotion) {
-  const article = document.createElement("article");
-  article.className = "message is-"+who;
-  if (extra) article.classList.add(extra);
-  const author = document.createElement("span");
-  author.className = "author";
-  author.textContent = who === "user" ? "나" : ["버럭사장", emotion].filter(Boolean).join(" · ");
-  const body = document.createElement("p");
-  body.textContent = text;
-  article.append(author, body);
-  messages.append(article);
-  messages.scrollTop = messages.scrollHeight;
-  return article;
-}
-
-function enableInput(enabled) {
-  for (const button of [...examples, sendButton]) button.disabled = !enabled;
-  field.readOnly = !enabled;
-}
-
-function bursts(reaction) {
-  effects.replaceChildren();
-  if (reducedMotion.matches) return;
-  const hearts = reaction==="hearts";
-  const points = hearts
-    ? [[18,38,-23,300],[77,32,17,350],[14,52,-11,510],[84,48,14,570],[28,26,-18,660],[69,22,12,705]]
-    : reaction==="roar"
-      ? [[15,35,195,570],[19,27,217,575],[27,18,235,580],[85,35,-12,570],[81,26,-38,575],[74,18,-58,580]]
-      : reaction==="growl" ? [[21,38,194,285],[28,27,220,290],[79,38,-14,285],[73,27,-40,290]] : [];
-  for (const [x,y,angle,delay] of points) {
-    const mark = document.createElement("span");
-    mark.className = hearts ? "fx-heart" : "fx-stroke";
-    mark.textContent = hearts ? "♥" : "";
-    mark.style.setProperty("--x", x+"%");
-    mark.style.setProperty("--y", y+"%");
-    mark.style.setProperty("--angle", angle+"deg");
-    mark.style.setProperty("--delay", delay+"ms");
-    effects.append(mark);
+function syncPanels() {
+  for (const [name, panel] of Object.entries(panels)) {
+    const open = narrow.matches ? drawer === name : panel.desktopOpen;
+    panel.body.hidden = !open;
+    panel.toggle.setAttribute("aria-expanded", String(open));
   }
+  const modalPanel = narrow.matches && drawer !== null;
+  panelScrim.hidden = !modalPanel;
+  appHeader.inert = modalPanel;
+  office.inert = modalPanel;
 }
 
-let audio;
-let audioEnabled = false;
-const voiceBuffers = {};
-const playing = new Set();
-
-soundButton.addEventListener("click", async () => {
-  if (audioEnabled) {
-    audioEnabled = false;
-    stopAudio();
+function openPanel(name, open, trigger = panels[name].toggle) {
+  const panel = panels[name];
+  const wasHidden = panel.body.hidden;
+  if (narrow.matches) {
+    if (open) drawerTrigger = trigger;
+    drawer = open ? name : null;
+  } else panel.desktopOpen = open;
+  syncPanels();
+  if (open) {
+    if (wasHidden && name === "history") messages.scrollTop = messages.scrollHeight;
+    panel.close.focus();
   } else {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) {
-      soundButton.querySelector("b").textContent = "효과음 사용 불가";
-      return;
-    }
-    audio ||= new Audio();
-    await audio.resume().catch(() => {});
-    audioEnabled = audio.state === "running";
+    (narrow.matches && drawerTrigger?.isConnected ? drawerTrigger : panel.toggle).focus();
+    drawerTrigger = null;
   }
-  soundButton.setAttribute("aria-pressed", String(audioEnabled));
-  soundButton.querySelector("b").textContent = audioEnabled ? "효과음 켬" : "효과음 끔";
+}
+
+for (const [name, panel] of Object.entries(panels)) {
+  panel.toggle.addEventListener("click", () => openPanel(name, panel.body.hidden));
+  panel.close.addEventListener("click", () => openPanel(name, false));
+}
+panelScrim.addEventListener("click", () => openPanel(drawer, false));
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && drawer && !byId("manage-dialog").open) openPanel(drawer, false);
 });
+narrow.addEventListener("change", () => {
+  const focusedPanel = Object.keys(panels).find(name => panels[name].body.contains(document.activeElement));
+  drawer = null;
+  drawerTrigger = null;
+  syncPanels();
+  if (focusedPanel && panels[focusedPanel].body.hidden) panels[focusedPanel].toggle.focus();
+});
+syncPanels();
 
-function stopAudio() {
-  for (const source of playing) source.stop();
-  playing.clear();
-}
-
-function schedule(source, time, end) {
-  playing.add(source);
-  source.onended = () => {
-    playing.delete(source);
-    source.disconnect();
-  };
-  source.start(time);
-  if (end) source.stop(end);
-}
-
-function makeRasp(roar) {
-  const seconds = roar ? 1.12 : .75;
-  const buffer = audio.createBuffer(1, Math.round(audio.sampleRate*seconds), audio.sampleRate);
-  const samples = buffer.getChannelData(0);
-  let phase = 0;
-  let noiseLow = 0;
-  let smoothed = 0;
-  for (let i=0; i<samples.length; i++) {
-    const t = i/audio.sampleRate;
-    const n = t/seconds;
-    const noise = Math.random()*2-1;
-    noiseLow += (noise-noiseLow)*(roar ? .19 : .11);
-    const pitch = (roar ? 81-41*n+13*Math.sin(n*5) : 49-13*n) + noiseLow*11 + 2.6*Math.sin(t*45);
-    phase += Math.PI*2*pitch/audio.sampleRate;
-    const pulse = Math.tanh(2.6*(Math.sin(phase)+.4*Math.sin(phase*2.02)+.23*Math.sin(phase*3)));
-    const shape = Math.min(1,n*(roar ? 14 : 8))*Math.pow(1-n,roar ? .86 : 1.3);
-    const rasp = pulse*.36+noiseLow*(roar ? 1.15 : .75)+noise*.06;
-    smoothed += (rasp-smoothed)*.37;
-    samples[i] = smoothed*shape*(.79+.16*Math.sin(t*89)+.055*Math.sin(t*170));
-  }
-  return buffer;
-}
-
-function playSound(reaction, offset) {
-  if (!audioEnabled || offset === undefined) return;
-  const time = audio.currentTime + offset;
-  if (reaction === "hearts") {
-    for (const [i,hz] of [660, 880, 1108].entries()) {
-      const at = time+i*.062;
-      const note = audio.createOscillator();
-      const gain = audio.createGain();
-      note.frequency.value = hz;
-      gain.gain.setValueAtTime(.0001,at);
-      gain.gain.exponentialRampToValueAtTime(.068,at+.014);
-      gain.gain.exponentialRampToValueAtTime(.0001,at+.20);
-      note.connect(gain).connect(audio.destination);
-      schedule(note,at,at+.21);
-    }
-    return;
-  }
-  const roaring = reaction === "roar";
-  const source = audio.createBufferSource();
-  source.buffer = voiceBuffers[reaction] ||= makeRasp(roaring);
-  const formant = audio.createBiquadFilter();
-  formant.type = "peaking";
-  formant.frequency.value = roaring ? 710 : 420;
-  formant.Q.value = .88;
-  formant.gain.value = 9;
-  const gain = audio.createGain();
-  gain.gain.value = roaring ? .65 : .43;
-  source.connect(formant).connect(gain).connect(audio.destination);
-  schedule(source,time);
-}
-
-let boss;
+const sessionsList = byId("sessions");
+const sessionsEmpty = byId("sessions-empty");
+const sessionsNotice = byId("sessions-notice");
+const reportRecovery = byId("report-recovery");
+const newChat = byId("new-chat");
+const heading = byId("conversation-heading");
+const messages = byId("messages");
+const latest = byId("latest");
+const reaction = byId("reaction");
+const showEvidence = byId("show-evidence");
+const form = byId("report");
+const field = byId("report-text");
+const sendButton = byId("send");
+const examples = [...document.querySelectorAll("[data-report]")];
+const notice = byId("chat-notice");
+const errorText = byId("chat-error");
+const retry = byId("retry");
+const lastSessionKey = "beoreok-last-conversation";
+const sessions = new Map();
+let summaries = [];
+let listVersion = 0;
 let config;
-let pending = false;
-let failed;
+let configLoading = false;
+let configError = "";
+
+function getSession(id, created = false) {
+  if (!sessions.has(id)) {
+    sessions.set(id, { id, created, title: null, turns: [], input: "" });
+  }
+  return sessions.get(id);
+}
+
+function rememberedSession() {
+  try {
+    return localStorage.getItem(lastSessionKey);
+  } catch {
+    return null;
+  }
+}
+
+function rememberSelection() {
+  try {
+    if (active.title || active.turns.length) localStorage.setItem(lastSessionKey, active.id);
+    else localStorage.removeItem(lastSessionKey);
+  } catch {
+    // Conversations remain available in the sidebar when browser storage is disabled.
+  }
+}
+
+const initialSessionId = rememberedSession();
+let active = getSession(initialSessionId || crypto.randomUUID(), Boolean(initialSessionId));
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  if (!response.ok) {
+    const error = new Error("요청을 처리하지 못했어요.");
+    error.status = response.status;
+    throw error;
+  }
+  if (response.status !== 204) return response.json();
+}
+
+function jsonRequest(method, body) {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+function conversationPath(id) {
+  return "/api/conversations/" + encodeURIComponent(id);
+}
+
+const dateFormat = new Intl.DateTimeFormat("ko-KR", { month: "short", day: "numeric" });
+
+function listButton(action, label, handler) {
+  const button = node("button", action === "open" ? "session-select" : "text-button", label);
+  button.type = "button";
+  button.dataset.action = action;
+  button.addEventListener("click", handler);
+  return button;
+}
+
+function renderSessionList() {
+  const focusedButton = document.activeElement.closest("#sessions button");
+  const focusedId = focusedButton?.closest("li")?.dataset.id;
+  const focusedAction = focusedButton?.dataset.action;
+  const items = summaries.map(summary => {
+    const selected = summary.id === active.id;
+    const item = node("li", "session-item");
+    item.dataset.id = summary.id;
+    const button = listButton("open", "", () => {
+      const session = getSession(summary.id, true);
+      session.title = summary.title;
+      chooseSession(session);
+      if (narrow.matches) {
+        openPanel("sessions", false);
+        field.focus();
+      }
+    });
+    const title = node("span", "session-title", summary.title);
+    title.title = summary.title;
+    const date = new Date(summary.updated_at);
+    const time = node("time", "session-date", dateFormat.format(date));
+    time.dateTime = date.toISOString();
+    button.append(title, time);
+    item.append(button);
+    if (selected) {
+      button.setAttribute("aria-current", "true");
+      const actions = node("div", "session-actions");
+      actions.append(
+        listButton("rename", "이름 변경", () => manageSession(summary, false)),
+        listButton("delete", "삭제", () => manageSession(summary, true)),
+      );
+      item.append(actions);
+    }
+    return item;
+  });
+  sessionsList.replaceChildren(...items);
+  if (focusedId) {
+    const item = items.find(item => item.dataset.id === focusedId);
+    (item?.querySelector('[data-action="' + focusedAction + '"]') || newChat).focus();
+  }
+  const unsaved = [...sessions.values()].filter(session =>
+    session !== active && !session.turns.length && session.request?.error && !session.unavailable);
+  reportRecovery.hidden = !unsaved.length;
+  reportRecovery.replaceChildren(node("p", "muted", "답변을 받지 못한 보고"), ...unsaved.map(session => {
+    const button = node("button", "text-button", session.request.message);
+    button.type = "button";
+    button.title = session.request.message;
+    button.addEventListener("click", () => {
+      chooseSession(session);
+      if (narrow.matches) openPanel("sessions", false);
+      retry.focus();
+    });
+    return button;
+  }));
+}
+
+function renderHeading() {
+  heading.textContent = summaries.find(summary => summary.id === active.id)?.title
+    || active.title || "새 대화";
+}
+
+async function refreshList() {
+  const version = ++listVersion;
+  sessionsNotice.hidden = true;
+  try {
+    const next = await api("/api/conversations");
+    if (version !== listVersion) return;
+    summaries = next;
+    sessionsEmpty.hidden = summaries.length > 0;
+    sessionsEmpty.textContent = "저장된 대화가 없어요.";
+    renderSessionList();
+    renderHeading();
+  } catch {
+    if (version !== listVersion) return;
+    sessionsEmpty.hidden = true;
+    sessionsNotice.hidden = false;
+  }
+}
 
 function sourceHeading(source) {
   let url;
@@ -169,170 +234,331 @@ function sourceHeading(source) {
     // Some indexed records only have a title.
   }
   const hasLink = url && (url.protocol === "https:" || url.protocol === "http:");
-  const heading = document.createElement(hasLink ? "a" : "strong");
-  heading.textContent = source.title;
+  const anchor = node(hasLink ? "a" : "strong", null, source.title);
   if (hasLink) {
-    heading.href = url.href;
-    heading.target = "_blank";
-    heading.rel = "noopener noreferrer";
+    anchor.href = url.href;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
   }
-  return heading;
+  return anchor;
 }
 
-function findingDetails(finding, sources) {
-  const details = document.createElement("details");
-  details.className = "sources";
-  const summary = document.createElement("summary");
-  summary.textContent = "근거 보기";
-  details.append(summary);
-  const groups = new Map();
-  for (const id of new Set(finding.chunk_ids)) {
-    const excerpt = sources[id];
-    if (!groups.has(excerpt.source_id)) groups.set(excerpt.source_id, []);
-    groups.get(excerpt.source_id).push(excerpt);
-  }
-  for (const excerpts of groups.values()) {
-    const section = document.createElement("div");
-    section.className = "source";
-    section.append(sourceHeading(excerpts[0]));
-    for (const excerpt of excerpts) {
-      const location = document.createElement("small");
-      location.textContent = [excerpt.department, excerpt.locator, excerpt.section].filter(Boolean).join(" · ");
-      const quote = document.createElement("blockquote");
-      quote.textContent = excerpt.text;
-      section.append(location, quote);
+function evidenceDetails(turn) {
+  const details = node("details", "sources");
+  details.id = "evidence-" + turn.id;
+  details.dataset.evidence = turn.id;
+  details.append(node("summary", null, "상세 근거"));
+  for (const finding of turn.answer.findings) {
+    const item = node("div", "finding");
+    item.append(node("p", "finding-text", finding.text));
+    const groups = new Map();
+    for (const id of new Set(finding.chunk_ids)) {
+      const excerpt = turn.sources[id];
+      if (!excerpt) continue;
+      if (!groups.has(excerpt.source_id)) groups.set(excerpt.source_id, []);
+      groups.get(excerpt.source_id).push(excerpt);
     }
-    details.append(section);
+    for (const excerpts of groups.values()) {
+      const source = node("section", "source");
+      source.append(sourceHeading(excerpts[0]));
+      for (const excerpt of excerpts) {
+        const location = [excerpt.department, excerpt.locator, excerpt.section].filter(Boolean).join(" · ");
+        if (location) source.append(node("small", null, location));
+        source.append(node("blockquote", null, excerpt.text));
+      }
+      item.append(source);
+    }
+    details.append(item);
   }
   return details;
 }
 
-function appendAnswer({ answer, sources }) {
-  const emotion = config.emotions[answer.emotion];
-  const article = appendMessage("boss", answer.reply, null, emotion);
-  for (const finding of answer.findings) {
-    const text = document.createElement("p");
-    text.textContent = finding.text;
-    article.append(text, findingDetails(finding, sources));
-  }
-  for (const question of answer.follow_up_questions) {
-    const text = document.createElement("p");
-    text.textContent = question;
-    article.append(text);
-  }
-
-  const top = article.getBoundingClientRect().top - messages.getBoundingClientRect().top;
-  messages.scrollTop = Math.min(messages.scrollTop + top - 12, messages.scrollHeight - messages.clientHeight);
-  if (!boss) return;
-  const reaction = answer.emotion === "gentle_smile" ? "smile" : answer.emotion;
-  indicate(reaction, emotion);
-  boss.play(reaction === "neutral" ? "idle" : reaction);
-  bursts(reaction);
-  playSound(reaction, soundOffsets[reaction]);
+function message(author, text, className) {
+  const article = node("article", "message " + className);
+  article.append(node("span", "author", author), node("p", null, text));
+  return article;
 }
 
-function showError(message) {
-  errorText.textContent = message;
-  notice.hidden = false;
+function appendQuestions(parent, questions) {
+  if (!questions.length) return;
+  const list = node("ul", "questions");
+  for (const question of questions) list.append(node("li", null, question));
+  parent.append(list);
 }
 
-async function requestTurn(turn) {
-  pending = true;
-  notice.hidden = true;
-  failed = undefined;
-  enableInput(false);
-  form.setAttribute("aria-busy", "true");
-  effects.replaceChildren();
-  stopAudio();
-  const loading = appendMessage("boss", "보고를 검토하는 중…", "is-pending");
-  if (boss) {
-    indicate("thinking", "검토 중");
-    boss.play("thinking");
-  }
-
-  let answer;
-  try {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conversation_id: conversationId, turn_id: turn.id, message: turn.message }),
-    });
-    if (!response.ok) {
-      throw Error(response.status === 422
-        ? "보고 내용을 확인해 주세요."
-        : "사장님의 답변을 가져오지 못했어요.");
+function renderHistory() {
+  const sameSession = messages.dataset.sessionId === active.id;
+  const expanded = new Set(sameSession
+    ? [...messages.querySelectorAll("details[open]")].map(details => details.dataset.evidence)
+    : []);
+  const atBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 40;
+  const scrollTop = messages.scrollTop;
+  const records = document.createDocumentFragment();
+  for (const turn of active.turns) {
+    const group = node("div", "turn");
+    const label = config?.emotions[turn.answer.emotion];
+    group.append(message("나", turn.message, "is-user"));
+    const answer = message(label ? "버럭사장 · " + label : "버럭사장", turn.answer.reply, "is-boss");
+    appendQuestions(answer, turn.answer.follow_up_questions);
+    if (turn.answer.findings.length) {
+      const evidence = evidenceDetails(turn);
+      evidence.open = expanded.has(turn.id);
+      answer.append(evidence);
     }
-    answer = await response.json();
+    group.append(answer);
+    records.append(group);
+  }
+  if (active.request) {
+    const pendingReport = message("나", active.request.message, "is-user");
+    pendingReport.append(node("small", "muted", active.request.pending ? "검토 중" : "답변 대기"));
+    records.append(pendingReport);
+  } else if (!active.turns.length) {
+    records.append(node("p", "muted", active.loading
+      ? "대화 기록을 불러오는 중…"
+      : "보고를 보내면 여기에 대화와 근거가 쌓여요."));
+  }
+  messages.dataset.sessionId = active.id;
+  messages.replaceChildren(records);
+  messages.scrollTop = atBottom || !sameSession ? messages.scrollHeight : scrollTop;
+}
+
+function renderConversation() {
+  renderHeading();
+  renderHistory();
+  const turn = active.turns.at(-1);
+  const busy = Boolean(active.request?.pending);
+  const text = busy ? "보고를 검토하는 중…" : (turn?.answer.reply || config?.greeting);
+  latest.replaceChildren(node("p", null, active.loading
+    ? "대화 기록을 불러오는 중…"
+    : text || "사장실을 불러오는 중…"));
+  if (turn && !busy) appendQuestions(latest, turn.answer.follow_up_questions);
+  latest.scrollTop = 0;
+  reaction.textContent = busy ? "검토 중" : (config?.emotions[turn?.answer.emotion] || "");
+  reaction.hidden = !reaction.textContent;
+  showEvidence.hidden = busy || !turn?.answer.findings.length;
+
+  const issue = configError || active.loadError || active.request?.error;
+  notice.hidden = !issue;
+  errorText.textContent = issue || "";
+  retry.hidden = Boolean(active.unavailable);
+  retry.disabled = active.loading || configLoading;
+  const enabled = Boolean(config && !busy && !active.loading && !active.loadError && !active.unavailable);
+  field.disabled = !config;
+  field.readOnly = !enabled;
+  form.setAttribute("aria-busy", String(busy));
+  for (const button of [...examples, sendButton]) button.disabled = !enabled;
+}
+
+function chooseSession(session) {
+  if (active !== session) {
+    active = session;
+    field.value = session.input;
+    rememberSelection();
+    setBossPose(session.request?.pending ? "thinking" : "waiting");
+  }
+  renderSessionList();
+  if (session.created && !session.request?.pending && !session.loading) loadHistory(session);
+  else renderConversation();
+}
+
+function createDraft() {
+  chooseSession(getSession(crypto.randomUUID()));
+}
+
+async function loadHistory(session) {
+  session.loading = true;
+  session.loadError = "";
+  if (session === active) renderConversation();
+  try {
+    const detail = await api(conversationPath(session.id));
+    session.title = detail.title;
+    session.turns = detail.turns;
+    if (session.turns.some(turn => turn.id === session.request?.id)) session.request = null;
+    if (session === active) rememberSelection();
   } catch (error) {
-    failed = turn;
-    showError(error instanceof TypeError
-      ? "채팅 서버에 연결할 수 없어요."
-      : error.message);
-    if (boss) {
-      indicate("idle", "대기 중");
-      boss.play("waiting");
+    if (error.status === 404 || error.status === 422) {
+      sessions.delete(session.id);
+      if (session === active) createDraft();
+      refreshList();
+    } else {
+      session.loadError = "대화 기록을 불러오지 못했어요.";
     }
   } finally {
-    loading.remove();
-    pending = false;
-    form.removeAttribute("aria-busy");
-    enableInput(true);
+    session.loading = false;
+    if (session === active) renderConversation();
   }
-  if (answer) appendAnswer(answer);
 }
 
-function send(message) {
-  const cleaned = message.trim();
-  if (!config || pending || !cleaned) return;
-  if ([...cleaned].length > config.max_message_length) {
-    field.reportValidity();
+async function runTurn(session, request) {
+  request.pending = true;
+  request.error = "";
+  if (session === active) {
+    setBossPose("thinking");
+    renderConversation();
+  }
+  let turn;
+  try {
+    if (!session.created) {
+      await api("/api/conversations", jsonRequest("POST", { id: session.id }));
+      session.created = true;
+    }
+    turn = await api("/api/chat", jsonRequest("POST", {
+      conversation_id: session.id, turn_id: request.id, message: request.message,
+    }));
+  } catch (error) {
+    request.pending = false;
+    session.unavailable = error.status === 404;
+    if (session.unavailable) {
+      request.error = "이 대화가 삭제됐어요. 새 대화를 열어 다시 보고해 주세요.";
+      refreshList();
+    } else {
+      request.error = error.status === 422
+        ? "보고 내용을 확인해 주세요."
+        : "사장님의 답변을 가져오지 못했어요.";
+    }
+    if (session === active) {
+      setBossPose("waiting");
+      renderConversation();
+    }
+    renderSessionList();
     return;
   }
-  failed?.bubble.remove();
+  session.turns.push({ ...turn, id: request.id });
+  session.request = null;
+  if (session === active) {
+    rememberSelection();
+    renderConversation();
+    reactToAnswer(turn.answer.emotion);
+  }
+  refreshList();
+}
+
+function send(text) {
+  const content = text.trim();
+  if (!config || active.loading || active.loadError || active.unavailable
+      || active.request?.pending || !content) return;
+  if ([...content].length > config.max_message_length) return;
   field.value = "";
-  const bubble = appendMessage("user", cleaned);
-  requestTurn({ id: crypto.randomUUID(), message: cleaned, bubble });
+  active.input = "";
+  active.request = { id: crypto.randomUUID(), message: content };
+  runTurn(active, active.request);
 }
 
 async function loadConfig() {
+  if (configLoading) return;
+  configLoading = true;
+  configError = "";
   try {
-    const response = await fetch("/api/chat/config");
-    if (!response.ok) throw Error("Settings are unavailable.");
-    config = await response.json();
-    appendMessage("boss", config.greeting);
+    config = await api("/api/chat/config");
     field.maxLength = config.max_message_length;
-    field.disabled = false;
-    notice.hidden = true;
-    enableInput(true);
   } catch {
-    showError("채팅을 연결하지 못했어요.");
+    configError = "채팅을 연결하지 못했어요.";
+  } finally {
+    configLoading = false;
+    renderConversation();
   }
 }
 
-retry.addEventListener("click", () => {
-  if (pending) return;
-  if (failed) requestTurn(failed);
-  else if (!config) loadConfig();
+const manageDialog = byId("manage-dialog");
+const manageForm = byId("manage-form");
+const manageTitle = byId("conversation-title");
+const manageSubmit = byId("manage-submit");
+const manageCancel = byId("manage-cancel");
+const manageError = byId("manage-error");
+const deleteDescription = byId("delete-description");
+let management;
+
+function manageSession(summary, deleting) {
+  management = { summary, deleting };
+  byId("manage-heading").textContent = deleting ? "대화 삭제" : "이름 변경";
+  deleteDescription.hidden = !deleting;
+  deleteDescription.textContent = deleting ? '‘' + summary.title + '’ 대화를 삭제할까요?' : "";
+  byId("title-label").hidden = deleting;
+  manageTitle.hidden = deleting;
+  manageTitle.disabled = deleting;
+  manageTitle.value = deleting ? "" : summary.title;
+  manageTitle.maxLength = config?.max_title_length || 80;
+  manageSubmit.textContent = deleting ? "삭제" : "저장";
+  manageSubmit.classList.toggle("danger", deleting);
+  manageError.hidden = true;
+  manageDialog.showModal();
+  if (deleting) manageCancel.focus();
+  else {
+    manageTitle.focus();
+    manageTitle.select();
+  }
+}
+
+manageCancel.addEventListener("click", () => manageDialog.close());
+manageDialog.addEventListener("cancel", event => {
+  if (manageSubmit.disabled) event.preventDefault();
 });
+manageForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const { summary, deleting } = management;
+  const title = manageTitle.value.trim();
+  if (!deleting && !title) {
+    manageError.textContent = "대화 제목을 입력해 주세요.";
+    manageError.hidden = false;
+    return;
+  }
+  manageSubmit.disabled = true;
+  manageCancel.disabled = true;
+  manageError.hidden = true;
+  try {
+    const saved = await api(conversationPath(summary.id), deleting
+      ? { method: "DELETE" }
+      : jsonRequest("PATCH", { title }));
+    manageDialog.close();
+    if (deleting) {
+      sessions.delete(summary.id);
+      summaries = summaries.filter(item => item.id !== summary.id);
+      if (active.id === summary.id) createDraft();
+      newChat.focus();
+    } else {
+      if (sessions.has(summary.id)) sessions.get(summary.id).title = saved.title;
+      summaries = summaries.map(item => item.id === saved.id ? saved : item);
+      renderHeading();
+    }
+    renderSessionList();
+    refreshList();
+  } catch (error) {
+    manageError.textContent = error.status === 404 ? "대화를 찾을 수 없어요."
+      : deleting ? "대화를 삭제하지 못했어요." : "이름을 저장하지 못했어요.";
+    manageError.hidden = false;
+  } finally {
+    manageSubmit.disabled = false;
+    manageCancel.disabled = false;
+  }
+});
+
+newChat.addEventListener("click", () => {
+  createDraft();
+  if (narrow.matches) openPanel("sessions", false);
+  field.focus();
+});
+byId("sessions-retry").addEventListener("click", refreshList);
+showEvidence.addEventListener("click", () => {
+  const details = byId("evidence-" + active.turns.at(-1)?.id);
+  if (!details) return;
+  openPanel("history", true, showEvidence);
+  details.open = true;
+  details.querySelector("summary").focus({ preventScroll: true });
+  details.scrollIntoView({ block: "nearest" });
+});
+retry.addEventListener("click", () => {
+  if (active.loading) return;
+  if (configError) loadConfig();
+  else if (active.loadError) loadHistory(active);
+  else if (active.request && !active.request.pending) runTurn(active, active.request);
+});
+field.addEventListener("input", () => { active.input = field.value; });
 form.addEventListener("submit", event => {
   event.preventDefault();
   send(field.value);
 });
-for (const button of examples) {
-  button.addEventListener("click", () => send(button.dataset.report));
-}
+for (const button of examples) button.addEventListener("click", () => send(button.dataset.report));
 
 loadConfig();
-makeBoss(canvas, () => {
-  indicate("idle", "대기 중");
-  effects.replaceChildren();
-}).then(player => {
-  boss = player;
-  indicate(pending ? "thinking" : "idle", pending ? "검토 중" : "대기 중");
-  if (pending) boss.play("thinking");
-}).catch(error => {
-  console.error(error);
-  canvas.hidden = true;
-  document.querySelector("#boss-still").hidden = false;
-  status.textContent = "캐릭터 정지";
-});
+refreshList();
+if (active.created) loadHistory(active);

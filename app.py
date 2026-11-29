@@ -1,18 +1,28 @@
 """Local animated web chat for 버럭사장."""
 
 import logging
-from collections import deque
-from dataclasses import dataclass, field
+import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, UUID4
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from conversation_store import (
+    DEFAULT_DB_PATH,
+    MAX_TITLE_LENGTH,
+    ConversationDetail,
+    ConversationMissing,
+    ConversationStore,
+    ConversationSummary,
+    TurnConflict,
+)
 from rag.chat import (
     BOSS_GREETING,
     EMOTION_LABELS,
@@ -25,7 +35,18 @@ from rag.chat import (
 logger = logging.getLogger(__name__)
 chatbot = BossChat()
 APP_DIR = Path(__file__).resolve().parent
-app = FastAPI(title="버럭사장", docs_url=None, redoc_url=None, openapi_url=None)
+conversations = ConversationStore(Path(os.getenv("BEOREOK_CHAT_DB_PATH") or DEFAULT_DB_PATH).expanduser())
+turn_locks = WeakValueDictionary()
+turn_locks_guard = Lock()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    conversations.initialize()
+    yield
+
+
+app = FastAPI(title="버럭사장", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 
@@ -37,16 +58,45 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
 
 
-@dataclass
-class Conversation:
-    lock: Lock = field(default_factory=Lock)
-    turns: deque[tuple[UUID, ChatTurn]] = field(
-        default_factory=lambda: deque(maxlen=MAX_HISTORY_TURNS)
-    )
+class CreateConversation(BaseModel):
+    id: UUID4
 
 
-conversations: dict[UUID, Conversation] = {}
-conversations_lock = Lock()
+class RenameConversation(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=MAX_TITLE_LENGTH)
+
+
+@app.exception_handler(ConversationMissing)
+async def missing_conversation(_request: Request, _error: ConversationMissing):
+    return JSONResponse({"detail": "대화를 찾을 수 없어요."}, status_code=404)
+
+
+@app.get("/api/conversations")
+def list_conversations() -> list[ConversationSummary]:
+    return conversations.list()
+
+
+@app.post("/api/conversations", status_code=201)
+def create_conversation(conversation: CreateConversation) -> CreateConversation:
+    conversations.create(conversation.id)
+    return conversation
+
+
+@app.get("/api/conversations/{conversation_id}")
+def get_conversation(conversation_id: UUID4) -> ConversationDetail:
+    return conversations.detail(conversation_id)
+
+
+@app.patch("/api/conversations/{conversation_id}")
+def rename_conversation(conversation_id: UUID4, change: RenameConversation) -> ConversationSummary:
+    return conversations.rename(conversation_id, change.title)
+
+
+@app.delete("/api/conversations/{conversation_id}", status_code=204)
+def delete_conversation(conversation_id: UUID4):
+    conversations.delete(conversation_id)
 
 
 @app.get("/api/chat/config")
@@ -55,32 +105,35 @@ def chat_config():
         "greeting": BOSS_GREETING,
         "emotions": EMOTION_LABELS,
         "max_message_length": MAX_MESSAGE_LENGTH,
+        "max_title_length": MAX_TITLE_LENGTH,
     }
 
 
 @app.post("/api/chat", response_model=ChatTurn)
 def send_report(report: ChatRequest) -> ChatTurn:
-    with conversations_lock:
-        conversation = conversations.get(report.conversation_id)
-        if conversation is None:
-            conversation = conversations[report.conversation_id] = Conversation()
+    with turn_locks_guard:
+        lock = turn_locks.get(report.conversation_id)
+        if lock is None:
+            lock = turn_locks[report.conversation_id] = Lock()
 
-    with conversation.lock:
-        for turn_id, turn in conversation.turns:
-            if turn_id == report.turn_id:
-                if turn.message != report.message:
-                    raise HTTPException(status_code=409, detail="같은 보고 번호에 다른 내용이 들어왔어요.")
-                return turn
-
+    with lock:
         try:
-            turn = chatbot.respond(report.message, [turn for _, turn in conversation.turns])
-        except Exception as error:
-            logger.error("답변 생성 실패 (%s)", type(error).__name__)
-            raise HTTPException(
-                status_code=503, detail="사장님의 답변을 가져오지 못했어요."
-            ) from None
-        conversation.turns.append((report.turn_id, turn))
-        return turn
+            existing, history = conversations.prepare(
+                report.conversation_id, report.turn_id, report.message, MAX_HISTORY_TURNS
+            )
+            if existing is not None:
+                return existing
+
+            try:
+                turn = chatbot.respond(report.message, history)
+            except Exception as error:
+                logger.error("답변 생성 실패 (%s)", type(error).__name__)
+                raise HTTPException(
+                    status_code=503, detail="사장님의 답변을 가져오지 못했어요."
+                ) from None
+            return conversations.save(report.conversation_id, report.turn_id, turn)
+        except TurnConflict:
+            raise HTTPException(status_code=409, detail="같은 보고 번호에 다른 내용이 들어왔어요.") from None
 
 
 @app.middleware("http")
