@@ -258,8 +258,21 @@ p.muted { margin: 7px 4px; }
   min-height: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  position: relative;
+  isolation: isolate;
   overflow: clip;
   background: radial-gradient(ellipse at 32% 64%, #5a3021, #35221d 43%, #221818 76%);
+}
+.office::before {
+  content: "";
+  position: absolute;
+  grid-row: 2 / -1;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, #20161526, transparent 45%, #1c13123b),
+    url("./assets/office-background.webp") center 57% / cover no-repeat;
 }
 .office-header {
   display: flex;
@@ -288,9 +301,6 @@ p.muted { margin: 7px 4px; }
   grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   padding-inline: clamp(12px, 2.5vw, 42px);
-  background:
-    linear-gradient(180deg, #20161526, transparent 42%, #1c131229),
-    url("./assets/office-background.webp") center 57% / cover no-repeat;
 }
 .stage {
   position: relative;
@@ -460,7 +470,7 @@ p.muted { margin: 7px 4px; }
   padding: 0 9px;
   border: 1px solid #64443a;
   border-radius: 6px;
-  background: #342522;
+  background: #342522e8;
   color: #e8cabc;
   font-size: .76rem;
   font-weight: 670;
@@ -477,6 +487,7 @@ p.muted { margin: 7px 4px; }
   background: #1e1616;
   color: #fff1e1;
 }
+.report input { background: #1e1616db; }
 .report input::placeholder { color: #c1a499; }
 .report input, .report button { box-shadow: 0 8px 20px #190e0b52; }
 .report button {
@@ -593,11 +604,11 @@ dialog .chat-error { margin-top: 8px; }
   .panel-toggle { min-height: 34px; gap: 5px; padding-inline: 7px; font-size: .75rem; }
   .office-header { min-height: 41px; }
   .office { background: radial-gradient(ellipse at 50% 45%, #603420, #35221d 48%, #221818 86%); }
+  .office::before { background-position: center, 18% center; }
   .scene {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
     padding: 0 14px 12px;
-    background-position: center, 18% center;
   }
   #boss, .boss-still { left: 50%; width: min(106%, 102cqh, 420px); }
   .exchange { width: 100%; max-height: min(42dvh, 300px); margin: 0; gap: 9px; }
