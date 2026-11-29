@@ -1,88 +1,84 @@
-"""Local Streamlit chat for 버럭사장."""
+"""Local animated web chat for 버럭사장."""
 
 import logging
-from urllib.parse import urlsplit
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from threading import Lock
+from uuid import UUID
 
-import streamlit as st
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field, UUID4
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from rag.chat import BOSS_GREETING, EMOTION_LABELS, MAX_MESSAGE_LENGTH, BossChat, ChatTurn
+from rag.chat import (
+    BOSS_GREETING,
+    EMOTION_LABELS,
+    MAX_HISTORY_TURNS,
+    MAX_MESSAGE_LENGTH,
+    BossChat,
+    ChatTurn,
+)
 
-
-@st.cache_resource(show_spinner=False)
-def chatbot():
-    return BossChat()
-
-
-def show_answer(turn: ChatTurn):
-    with st.chat_message("버럭사장", avatar=":material/person:"):
-        st.caption(f"감정 · {EMOTION_LABELS[turn.answer.emotion]}")
-        st.text(turn.answer.reply)
-        for finding in turn.answer.findings:
-            st.text(finding.text)
-            excerpts_by_source = {}
-            for chunk_id in dict.fromkeys(finding.chunk_ids):
-                source = turn.sources[chunk_id]
-                excerpts_by_source.setdefault(source.source_id, []).append(source)
-            with st.expander("근거 보기"):
-                for excerpts in excerpts_by_source.values():
-                    source = excerpts[0]
-                    url = urlsplit(source.url)
-                    if url.scheme in {"https", "http"} and url.netloc:
-                        st.link_button(source.title, source.url, icon=":material/open_in_new:")
-                    else:
-                        st.text(source.title)
-                    for excerpt in excerpts:
-                        location = " · ".join(filter(None, (excerpt.department, excerpt.locator, excerpt.section)))
-                        st.caption(location)
-                        st.text(excerpt.text)
-        for question in turn.answer.follow_up_questions:
-            st.text(question)
+logger = logging.getLogger(__name__)
+chatbot = BossChat()
+app = FastAPI(title="버럭사장", docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 
-def main():
-    st.set_page_config(page_title="버럭사장", page_icon=":material/forum:")
-    st.title("버럭사장")
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    if "turns" not in st.session_state:
-        st.session_state.turns = []
-        st.session_state.pending = None
-
-    with st.chat_message("버럭사장", avatar=":material/person:"):
-        st.caption(f"감정 · {EMOTION_LABELS['neutral']}")
-        st.text(BOSS_GREETING)
-
-    for turn in st.session_state.turns:
-        with st.chat_message("user"):
-            st.text(turn.message)
-        show_answer(turn)
-
-    message = st.chat_input("사장님께 보고하기", max_chars=MAX_MESSAGE_LENGTH)
-    attempt = bool(message and message.strip())
-    if attempt:
-        st.session_state.pending = message.strip()
-
-    pending = st.session_state.pending
-    if pending is None:
-        return
-
-    with st.chat_message("user"):
-        st.text(pending)
-
-    if not attempt:
-        st.error("답변을 가져오지 못했습니다.")
-        attempt = st.button("다시 시도")
-
-    if attempt:
-        with st.spinner("사장님이 보고를 검토하는 중입니다…"):
-            try:
-                turn = chatbot().respond(pending, st.session_state.turns)
-            except Exception as error:
-                logging.getLogger(__name__).error("답변 생성 실패 (%s)", type(error).__name__)
-                st.rerun()
-            st.session_state.turns.append(turn)
-            st.session_state.pending = None
-        st.rerun()
+    conversation_id: UUID4
+    turn_id: UUID4
+    message: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
 
 
-if __name__ == "__main__":
-    main()
+@dataclass
+class Conversation:
+    lock: Lock = field(default_factory=Lock)
+    turns: deque[tuple[UUID, ChatTurn]] = field(
+        default_factory=lambda: deque(maxlen=MAX_HISTORY_TURNS)
+    )
+
+
+conversations: dict[UUID, Conversation] = {}
+conversations_lock = Lock()
+
+
+@app.get("/api/chat/config")
+def chat_config():
+    return {
+        "greeting": BOSS_GREETING,
+        "emotions": EMOTION_LABELS,
+        "max_message_length": MAX_MESSAGE_LENGTH,
+    }
+
+
+@app.post("/api/chat", response_model=ChatTurn)
+def send_report(report: ChatRequest) -> ChatTurn:
+    with conversations_lock:
+        conversation = conversations.get(report.conversation_id)
+        if conversation is None:
+            conversation = conversations[report.conversation_id] = Conversation()
+
+    with conversation.lock:
+        for turn_id, turn in conversation.turns:
+            if turn_id == report.turn_id:
+                if turn.message != report.message:
+                    raise HTTPException(status_code=409, detail="같은 보고 번호에 다른 내용이 들어왔어요.")
+                return turn
+
+        try:
+            turn = chatbot.respond(report.message, [turn for _, turn in conversation.turns])
+        except Exception as error:
+            logger.error("답변 생성 실패 (%s)", type(error).__name__)
+            raise HTTPException(
+                status_code=503, detail="사장님의 답변을 가져오지 못했어요."
+            ) from None
+        conversation.turns.append((report.turn_id, turn))
+        return turn
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent / "web", html=True))

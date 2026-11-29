@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b1416">
+  <title>버럭사장 · 대화</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./chat.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>버럭사장</div>
+      <button id="sound" class="sound" type="button" aria-label="효과음" aria-pressed="false"><span aria-hidden="true">♪</span> <b>효과음 끔</b></button>
+    </header>
+    <div class="intro">
+      <h1>버럭사장과 대화<span>.</span></h1>
+      <p>업무를 보고하면 사장이 회사 자료를 바탕으로 답해요.</p>
+    </div>
+
+    <div class="layout">
+      <section class="stage" id="stage" data-reaction="idle" aria-label="버럭사장 캐릭터">
+        <div class="scenery" aria-hidden="true"></div>
+        <canvas id="boss" width="720" height="800" role="img" aria-label="양복을 입고 팔짱을 낀 사자 사장"></canvas>
+        <img id="boss-still" class="boss-still" src="./assets/upper-body/idle.webp" alt="양복을 입고 팔짱을 낀 사자 사장" hidden>
+        <div class="effects" id="effects" aria-hidden="true"></div>
+        <div class="stage-status" id="stage-status" role="status">불러오는 중</div>
+        <div class="stage-name" aria-hidden="true"><span></span>버럭사장</div>
+      </section>
+
+      <section class="chat" aria-labelledby="chat-heading">
+        <header class="chat-header">
+          <h2 id="chat-heading">대화</h2>
+        </header>
+        <div id="messages" class="messages" role="log" tabindex="0" aria-label="대화 기록" aria-live="polite"></div>
+        <div class="composer">
+          <div class="chat-notice" id="chat-notice" hidden>
+            <p id="chat-error" role="alert"></p>
+            <button id="retry" type="button">다시 시도</button>
+          </div>
+          <p class="example-label" id="example-label">예시 보고</p>
+          <div class="examples" aria-labelledby="example-label">
+            <button type="button" data-report="다음 주에 AI 워크숍을 열려고 합니다. 회사 기준으로 진행해도 될까요?" disabled>AI 워크숍 제안</button>
+            <button type="button" data-report="20명이 참가하고, 최소 Agent Loop 실습을 하려고요." disabled>실습 조건 보완</button>
+            <button type="button" data-report="지난 5월 사내 AI 워크숍에서는 어떤 문제가 있었나요?" disabled>지난 워크숍 확인</button>
+          </div>
+          <form id="report" class="report">
+            <input id="report-text" aria-label="사장에게 보낼 보고" placeholder="사장님께 보고하기" required disabled autocomplete="off">
+            <button id="send" type="submit" disabled>보내기</button>
+          </form>
+          <noscript><p class="chat-error">대화하려면 자바스크립트를 켜 주세요.</p></noscript>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

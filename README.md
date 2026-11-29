@@ -1,6 +1,6 @@
 # 버럭사장
 
-가상의 사장 노헤슬에게 업무를 보고하고, 회사 자료를 근거로 검토를 받는 웹 채팅이다. 답변마다 사장의 감정이 표시되며, 회사 기록을 인용하면 지적 아래에서 근거 문장과 원문을 열 수 있다.
+가상의 사장 노헤슬에게 업무를 보고하고, 회사 자료를 근거로 검토를 받는 웹 채팅이다. 팔짱을 낀 사장은 대기 중에 숨을 쉬고, 답변이 나오면 감정에 맞춰 움직인다. 회사 기록을 인용하면 지적 아래에서 근거 문장과 원문을 열 수 있다.
 
 ## 로컬 실행
 
@@ -9,10 +9,10 @@
 ```sh
 uv venv --allow-existing ~/.cache/beoreok-sajang/chat-venv
 uv pip install --python ~/.cache/beoreok-sajang/chat-venv/bin/python -r requirements.txt
-~/.cache/beoreok-sajang/chat-venv/bin/python -m streamlit run app.py --server.address 127.0.0.1
+~/.cache/beoreok-sajang/chat-venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8780
 ```
 
-[브라우저에서 버럭사장 열기](http://127.0.0.1:8501)
+[브라우저에서 버럭사장 열기](http://127.0.0.1:8780)
 
 - 검색 인덱스가 없으면 [검색 자료 준비와 빌드](rag/README.md#다시-만들기)를 따른다. 첫 문서 검색에서는 KURE-v3 가중치를 불러온다.
 - 응답 생성에는 `OPENAI_API_KEY`가 필요하다. 환경변수 또는 `~/.config/beoreok-sajang/.env`의 기존 설정을 사용한다. 기본 모델은 `gpt-6.1-terra`이며 `BEOREOK_CHAT_MODEL`로 변경할 수 있다.
@@ -22,13 +22,13 @@ uv pip install --python ~/.cache/beoreok-sajang/chat-venv/bin/python -r requirem
 
 1. “다음 주에 AI 워크숍 해보면 어때요?”라고 보고한다.
 2. “20명이 참가하고, 최소 Agent Loop 실습을 하려고요.”라고 보완한다.
-3. 두 답변의 감정과 `근거 보기`를 확인한다. 대화 맥락은 현재 브라우저 세션에서 이어진다.
+3. 두 답변의 감정과 `근거 보기`를 확인한다. 대화 맥락은 현재 탭에서 이어진다. 효과음을 켜면 해당 감정에 맞는 소리도 재생된다.
 
 ## 감정과 모션 코드
 
 성격, 말투, 세계관과 감정별 대사 예시는 [캐릭터 설정](config/persona.json)에 있다.
 
-`rag.chat.BossChat.respond()`는 `ChatTurn`을 반환한다. 웹 화면은 `answer.emotion`에 대응하는 감정명을 표시한다. 모션을 연결할 때 아래 코드를 사용한다.
+`rag.chat.BossChat.respond()`는 `ChatTurn`을 반환한다. 웹 채팅은 답변과 인용을 표시하고, `answer.emotion`을 상반신 모션에 연결한다. 캐릭터 이미지와 메시 데이터는 `web/assets/upper-body/`에 있다.
 
 | 코드 | 화면 표시 | 선택 기준 |
 | --- | --- | --- |
