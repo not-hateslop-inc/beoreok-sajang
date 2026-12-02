@@ -245,7 +245,8 @@ function renderSessionList() {
   const focusedAction = focusedButton?.dataset.action;
   const savedIds = new Set(summaries.map(summary => summary.id));
   const drafts = [...sessions.values()]
-    .filter(session => !savedIds.has(session.id) && !session.unavailable)
+    .filter(session => !savedIds.has(session.id) && !session.unavailable
+      && (session.request || session.turns.length))
     .map(session => ({
       id: session.id,
       title: session.title || session.request?.message || "새 대화",
