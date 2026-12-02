@@ -1,4 +1,4 @@
-import { reactToAnswer, setBossPose } from "./boss-reactions.js";
+import { setBossPose } from "./boss-reactions.js";
 
 const byId = id => document.getElementById(id);
 const layout = byId("layout");
@@ -435,12 +435,16 @@ function renderConversation() {
   for (const button of [...examples, sendButton]) button.disabled = !enabled;
 }
 
+function restoreBossPose() {
+  setBossPose(active.request?.pending ? "thinking" : active.turns.at(-1)?.answer.emotion);
+}
+
 function chooseSession(session) {
   if (active !== session) {
     active = session;
     field.value = session.input;
     rememberSelection();
-    setBossPose(session.request?.pending ? "thinking" : "waiting");
+    restoreBossPose();
   }
   renderSessionList();
   if (session.created && !session.request?.pending && !session.loading) loadHistory(session);
@@ -457,10 +461,14 @@ async function loadHistory(session) {
   if (session === active) renderConversation();
   try {
     const detail = await api(conversationPath(session.id));
+    const previousEmotion = session.turns.at(-1)?.answer.emotion;
     session.title = detail.title;
     session.turns = detail.turns;
     if (session.turns.some(turn => turn.id === session.request?.id)) session.request = null;
-    if (session === active) rememberSelection();
+    if (session === active) {
+      rememberSelection();
+      if (previousEmotion !== session.turns.at(-1)?.answer.emotion) restoreBossPose();
+    }
   } catch (error) {
     if (error.status === 404 || error.status === 422) {
       sessions.delete(session.id);
@@ -505,7 +513,7 @@ async function runTurn(session, request) {
         : "사장님의 답변을 가져오지 못했어요.";
     }
     if (session === active) {
-      setBossPose("waiting");
+      restoreBossPose();
       renderConversation();
     }
     renderSessionList();
@@ -516,7 +524,7 @@ async function runTurn(session, request) {
   if (session === active) {
     rememberSelection();
     renderConversation();
-    reactToAnswer(turn.answer.emotion);
+    setBossPose(turn.answer.emotion, { animate: true });
   }
   refreshList();
 }
