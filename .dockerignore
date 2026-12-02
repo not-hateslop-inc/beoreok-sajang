@@ -1,0 +1,6 @@
+.git
+.rag-data
+.env
+**/.DS_Store
+**/__pycache__
+*.sqlite3*
