@@ -167,7 +167,7 @@ let nextThinkingLine = 0;
 
 function getSession(id, created = false) {
   if (!sessions.has(id)) {
-    sessions.set(id, { id, created, title: null, turns: [], input: "" });
+    sessions.set(id, { id, created, title: null, turns: [], input: "", updatedAt: Date.now() });
   }
   return sessions.get(id);
 }
@@ -189,8 +189,20 @@ function rememberSelection() {
   }
 }
 
-const initialSessionId = rememberedSession();
+function sessionIdFromLocation() {
+  return location.pathname.match(/^\/conversations\/([0-9a-f-]+)\/?$/i)?.[1] || null;
+}
+
+function updateSessionUrl(replace = false) {
+  const path = active.created ? "/conversations/" + encodeURIComponent(active.id) : "/";
+  if (location.pathname !== path) {
+    history[replace ? "replaceState" : "pushState"](null, "", path);
+  }
+}
+
+const initialSessionId = sessionIdFromLocation() || rememberedSession();
 let active = getSession(initialSessionId || crypto.randomUUID(), Boolean(initialSessionId));
+updateSessionUrl(true);
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -231,13 +243,25 @@ function renderSessionList() {
   const focusedButton = document.activeElement.closest("#sessions button");
   const focusedId = focusedButton?.closest("li")?.dataset.id;
   const focusedAction = focusedButton?.dataset.action;
-  const items = summaries.map(summary => {
+  const savedIds = new Set(summaries.map(summary => summary.id));
+  const drafts = [...sessions.values()]
+    .filter(session => !savedIds.has(session.id) && !session.unavailable
+      && (session.request || session.turns.length))
+    .map(session => ({
+      id: session.id,
+      title: session.title || session.request?.message || "새 대화",
+      updated_at: session.updatedAt,
+    }));
+  const visibleSummaries = [...drafts, ...summaries]
+    .sort((a, b) => b.updated_at - a.updated_at);
+  sessionsEmpty.hidden = visibleSummaries.length > 0;
+  const items = visibleSummaries.map(summary => {
     const selected = summary.id === active.id;
     const item = node("li", "session-item");
     item.dataset.id = summary.id;
     const button = listButton("open", "", () => {
-      const session = getSession(summary.id, true);
-      session.title = summary.title;
+      const session = getSession(summary.id, savedIds.has(summary.id));
+      if (savedIds.has(summary.id)) session.title = summary.title;
       chooseSession(session);
       if (narrow.matches) {
         openPanel("sessions", false);
@@ -253,6 +277,8 @@ function renderSessionList() {
     item.append(button);
     if (selected) {
       button.setAttribute("aria-current", "true");
+    }
+    if (selected && savedIds.has(summary.id)) {
       const actions = node("div", "session-actions");
       actions.append(
         listButton("rename", "이름 변경", () => manageSession(summary, false)),
@@ -284,8 +310,9 @@ function renderSessionList() {
 }
 
 function renderHeading() {
-  heading.textContent = summaries.find(summary => summary.id === active.id)?.title
-    || active.title || "새 대화";
+  const title = summaries.find(summary => summary.id === active.id)?.title || active.title;
+  heading.textContent = title || "새 대화";
+  document.title = title ? title + " | 버럭사장" : "버럭사장 — 사장님께 보고해 봐";
 }
 
 async function refreshList() {
@@ -439,21 +466,28 @@ function restoreBossPose() {
   setBossPose(active.request?.pending ? "thinking" : active.turns.at(-1)?.answer.emotion);
 }
 
-function chooseSession(session) {
+function chooseSession(session, replaceUrl = false) {
   if (active !== session) {
     active = session;
     field.value = session.input;
     rememberSelection();
     restoreBossPose();
   }
+  updateSessionUrl(replaceUrl);
   renderSessionList();
   if (session.created && !session.request?.pending && !session.loading) loadHistory(session);
   else renderConversation();
 }
 
-function createDraft() {
-  chooseSession(getSession(crypto.randomUUID()));
+function createDraft(replaceUrl = false) {
+  chooseSession(getSession(crypto.randomUUID()), replaceUrl);
 }
+
+window.addEventListener("popstate", () => {
+  const id = sessionIdFromLocation();
+  if (id) chooseSession(getSession(id, true), true);
+  else createDraft(true);
+});
 
 async function loadHistory(session) {
   session.loading = true;
@@ -472,7 +506,7 @@ async function loadHistory(session) {
   } catch (error) {
     if (error.status === 404 || error.status === 422) {
       sessions.delete(session.id);
-      if (session === active) createDraft();
+      if (session === active) createDraft(true);
       refreshList();
     } else {
       session.loadError = "대화 기록을 불러오지 못했어요.";
@@ -487,7 +521,9 @@ async function runTurn(session, request) {
   request.pending = true;
   request.error = "";
   request.filler = thinkingLines[nextThinkingLine];
+  session.updatedAt = Date.now();
   nextThinkingLine = (nextThinkingLine + 1) % thinkingLines.length;
+  renderSessionList();
   if (session === active) {
     setBossPose("thinking");
     renderConversation();
@@ -497,6 +533,7 @@ async function runTurn(session, request) {
     if (!session.created) {
       await api("/api/conversations", jsonRequest("POST", { id: session.id }));
       session.created = true;
+      if (session === active) updateSessionUrl();
     }
     turn = await api("/api/chat", jsonRequest("POST", {
       conversation_id: session.id, turn_id: request.id, message: request.message,

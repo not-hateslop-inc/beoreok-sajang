@@ -19,6 +19,8 @@ uv pip install --python ~/.cache/beoreok-sajang/chat-venv/bin/python -r requirem
 - 문서 검색은 로컬에서 실행한다. 검색 질의를 만들 때는 최근 대화, 답변을 만들 때는 최근 대화와 검색된 근거 문단을 OpenAI API에 전달한다.
 - 완료된 대화와 인용 자료는 `~/.local/share/beoreok-sajang/conversations.sqlite3`에 저장된다. `BEOREOK_CHAT_DB_PATH`를 지정해 다른 파일을 사용할 수 있다. 같은 로컬 서버에 접속한 브라우저는 대화 목록을 공유한다.
 
+배포 시 `BEOREOK_PUBLIC_URL`에 공개 서비스의 HTTPS 주소를 지정하면 canonical과 공유 이미지의 절대 URL에 반영된다. 미지정 시 접속한 서버 주소를 사용한다.
+
 ## 대화 예시
 
 1. “다음 주에 AI 워크숍 해보면 어때요?”라고 보고한다.

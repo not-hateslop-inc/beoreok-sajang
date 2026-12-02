@@ -5,6 +5,7 @@
   color: #f8eadd;
   background: #1d1515;
   --header-height: 62px;
+  --section-header-height: 51px;
   --line: #503834;
   --soft-line: #ffffff11;
   --panel: #251b1b;
@@ -39,18 +40,7 @@ button:disabled { cursor: default; opacity: .55; }
 .header-start, .brand { display: flex; align-items: center; }
 .header-start { gap: clamp(14px, 2.4vw, 36px); }
 .brand { gap: 9px; font-size: 1rem; font-weight: 850; letter-spacing: -.035em; white-space: nowrap; }
-.mark {
-  width: 31px;
-  aspect-ratio: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  border-radius: 7px;
-  background: var(--accent);
-}
-.mark i { width: 3px; height: 15px; border-radius: 85% 20%; background: #41221d; transform: rotate(33deg); }
-.mark i:first-child, .mark i:last-child { height: 10px; }
+.brand-icon { width: 32px; height: 32px; display: block; border-radius: 7px; }
 .panel-toggle {
   display: inline-flex;
   align-items: center;
@@ -153,10 +143,11 @@ button:disabled { cursor: default; opacity: .55; }
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  min-height: 54px;
+  min-height: var(--section-header-height);
   padding: 0 17px;
 }
 .sidebar-header h2 { margin: 0; font-size: 1rem; letter-spacing: -.045em; }
+.history-panel .sidebar-header { border-bottom: 1px solid var(--soft-line); }
 .new-chat {
   margin: 4px 15px 15px;
   min-height: 42px;
@@ -252,6 +243,7 @@ p.muted { margin: 7px 4px; }
 .sound[aria-pressed="true"] b { color: var(--accent); }
 
 .office {
+  container: office / inline-size;
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
@@ -278,7 +270,7 @@ p.muted { margin: 7px 4px; }
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 51px;
+  min-height: var(--section-header-height);
   border-bottom: 1px solid var(--soft-line);
   padding: 0 clamp(16px, 3.2vw, 44px);
 }
@@ -595,28 +587,27 @@ dialog .chat-error { margin-top: 8px; }
   .drawer-open .scrim { opacity: 1; pointer-events: auto; }
 }
 @media (max-width: 620px) {
-  :root { --header-height: 54px; }
+  :root { --header-height: 54px; --section-header-height: 41px; }
   .header-start { display: contents; }
   .brand { gap: 5px; }
-  .mark { width: 25px; }
-  .mark i { height: 12px; }
-  .mark i:first-child, .mark i:last-child { height: 8px; }
+  .brand-icon { width: 25px; height: 25px; }
   .panel-toggle { min-height: 34px; gap: 5px; padding-inline: 7px; font-size: .75rem; }
-  .office-header { min-height: 41px; }
   .office { background: radial-gradient(ellipse at 50% 45%, #603420, #35221d 48%, #221818 86%); }
   .office::before { background-position: center, 18% center; }
+  .speech-content { font-size: .91rem; }
+  .composer { padding: 9px 13px max(12px, env(safe-area-inset-bottom)); }
+  .report input, #conversation-title { font-size: 1rem; }
+}
+@container office (max-width: 700px) {
   .scene {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
     padding: 0 14px 12px;
   }
-  #boss, .boss-still { left: 50%; width: min(106%, 102cqh, 420px); }
+  #boss, .boss-still { left: 50%; width: min(106%, 102cqh); }
   .exchange { width: 100%; max-height: min(42dvh, 300px); margin: 0; gap: 9px; }
   .speech { gap: 7px; padding: 11px 13px; }
   .speech::before, .speech::after { display: none; }
-  .speech-content { font-size: .91rem; }
-  .composer { padding: 9px 13px max(12px, env(safe-area-inset-bottom)); }
-  .report input, #conversation-title { font-size: 1rem; }
 }
 @media (max-width: 335px) { .panel-icon { display: none; } }
 @media (prefers-reduced-motion: reduce) {

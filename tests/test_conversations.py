@@ -57,6 +57,16 @@ class ConversationsTest(TestCase):
             "message": message,
         })
 
+    def test_conversation_url_serves_chat_page_and_preserves_api(self):
+        with self.client() as client:
+            identifier = self.create(client)
+            self.send(client, identifier, "URL 복원 확인")
+            page = client.get(f"/conversations/{identifier}")
+            self.assertEqual(page.status_code, 200)
+            self.assertEqual(page.content, client.get("/").content)
+            detail = client.get(f"/api/conversations/{identifier}").json()
+            self.assertEqual(detail["turns"][0]["message"], "URL 복원 확인")
+
     def test_records_survive_restart_and_context_stays_local_and_bounded(self):
         with self.client() as client:
             first = self.create(client)
