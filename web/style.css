@@ -604,7 +604,7 @@ dialog .chat-error { margin-top: 8px; }
     grid-template-rows: minmax(0, 1fr) auto;
     padding: 0 14px 12px;
   }
-  #boss, .boss-still { left: 50%; width: min(106%, 102cqh, 420px); }
+  #boss, .boss-still { left: 50%; width: min(106%, 102cqh); }
   .exchange { width: 100%; max-height: min(42dvh, 300px); margin: 0; gap: 9px; }
   .speech { gap: 7px; padding: 11px 13px; }
   .speech::before, .speech::after { display: none; }
