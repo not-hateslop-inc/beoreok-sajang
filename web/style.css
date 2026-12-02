@@ -254,6 +254,7 @@ p.muted { margin: 7px 4px; }
 .sound[aria-pressed="true"] b { color: var(--accent); }
 
 .office {
+  container: office / inline-size;
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
@@ -606,6 +607,11 @@ dialog .chat-error { margin-top: 8px; }
   .panel-toggle { min-height: 34px; gap: 5px; padding-inline: 7px; font-size: .75rem; }
   .office { background: radial-gradient(ellipse at 50% 45%, #603420, #35221d 48%, #221818 86%); }
   .office::before { background-position: center, 18% center; }
+  .speech-content { font-size: .91rem; }
+  .composer { padding: 9px 13px max(12px, env(safe-area-inset-bottom)); }
+  .report input, #conversation-title { font-size: 1rem; }
+}
+@container office (max-width: 700px) {
   .scene {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
@@ -615,9 +621,6 @@ dialog .chat-error { margin-top: 8px; }
   .exchange { width: 100%; max-height: min(42dvh, 300px); margin: 0; gap: 9px; }
   .speech { gap: 7px; padding: 11px 13px; }
   .speech::before, .speech::after { display: none; }
-  .speech-content { font-size: .91rem; }
-  .composer { padding: 9px 13px max(12px, env(safe-area-inset-bottom)); }
-  .report input, #conversation-title { font-size: 1rem; }
 }
 @media (max-width: 335px) { .panel-icon { display: none; } }
 @media (prefers-reduced-motion: reduce) {
