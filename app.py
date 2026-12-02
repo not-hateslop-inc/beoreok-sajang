@@ -144,6 +144,7 @@ async def cache_control(request: Request, call_next):
 
 
 @app.get("/")
+@app.get("/conversations/{conversation_id:uuid}")
 def chat_page():
     return FileResponse(APP_DIR / "index.html")
 

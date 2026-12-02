@@ -189,8 +189,20 @@ function rememberSelection() {
   }
 }
 
-const initialSessionId = rememberedSession();
+function sessionIdFromLocation() {
+  return location.pathname.match(/^\/conversations\/([0-9a-f-]+)\/?$/i)?.[1] || null;
+}
+
+function updateSessionUrl(replace = false) {
+  const path = active.created ? "/conversations/" + encodeURIComponent(active.id) : "/";
+  if (location.pathname !== path) {
+    history[replace ? "replaceState" : "pushState"](null, "", path);
+  }
+}
+
+const initialSessionId = sessionIdFromLocation() || rememberedSession();
 let active = getSession(initialSessionId || crypto.randomUUID(), Boolean(initialSessionId));
+updateSessionUrl(true);
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -439,21 +451,28 @@ function restoreBossPose() {
   setBossPose(active.request?.pending ? "thinking" : active.turns.at(-1)?.answer.emotion);
 }
 
-function chooseSession(session) {
+function chooseSession(session, replaceUrl = false) {
   if (active !== session) {
     active = session;
     field.value = session.input;
     rememberSelection();
     restoreBossPose();
   }
+  updateSessionUrl(replaceUrl);
   renderSessionList();
   if (session.created && !session.request?.pending && !session.loading) loadHistory(session);
   else renderConversation();
 }
 
-function createDraft() {
-  chooseSession(getSession(crypto.randomUUID()));
+function createDraft(replaceUrl = false) {
+  chooseSession(getSession(crypto.randomUUID()), replaceUrl);
 }
+
+window.addEventListener("popstate", () => {
+  const id = sessionIdFromLocation();
+  if (id) chooseSession(getSession(id, true), true);
+  else createDraft(true);
+});
 
 async function loadHistory(session) {
   session.loading = true;
@@ -472,7 +491,7 @@ async function loadHistory(session) {
   } catch (error) {
     if (error.status === 404 || error.status === 422) {
       sessions.delete(session.id);
-      if (session === active) createDraft();
+      if (session === active) createDraft(true);
       refreshList();
     } else {
       session.loadError = "대화 기록을 불러오지 못했어요.";
@@ -497,6 +516,7 @@ async function runTurn(session, request) {
     if (!session.created) {
       await api("/api/conversations", jsonRequest("POST", { id: session.id }));
       session.created = true;
+      if (session === active) updateSessionUrl();
     }
     turn = await api("/api/chat", jsonRequest("POST", {
       conversation_id: session.id, turn_id: request.id, message: request.message,
