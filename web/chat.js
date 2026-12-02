@@ -167,7 +167,7 @@ let nextThinkingLine = 0;
 
 function getSession(id, created = false) {
   if (!sessions.has(id)) {
-    sessions.set(id, { id, created, title: null, turns: [], input: "" });
+    sessions.set(id, { id, created, title: null, turns: [], input: "", updatedAt: Date.now() });
   }
   return sessions.get(id);
 }
@@ -243,13 +243,24 @@ function renderSessionList() {
   const focusedButton = document.activeElement.closest("#sessions button");
   const focusedId = focusedButton?.closest("li")?.dataset.id;
   const focusedAction = focusedButton?.dataset.action;
-  const items = summaries.map(summary => {
+  const savedIds = new Set(summaries.map(summary => summary.id));
+  const drafts = [...sessions.values()]
+    .filter(session => !savedIds.has(session.id) && !session.unavailable)
+    .map(session => ({
+      id: session.id,
+      title: session.title || session.request?.message || "새 대화",
+      updated_at: session.updatedAt,
+    }));
+  const visibleSummaries = [...drafts, ...summaries]
+    .sort((a, b) => b.updated_at - a.updated_at);
+  sessionsEmpty.hidden = visibleSummaries.length > 0;
+  const items = visibleSummaries.map(summary => {
     const selected = summary.id === active.id;
     const item = node("li", "session-item");
     item.dataset.id = summary.id;
     const button = listButton("open", "", () => {
-      const session = getSession(summary.id, true);
-      session.title = summary.title;
+      const session = getSession(summary.id, savedIds.has(summary.id));
+      if (savedIds.has(summary.id)) session.title = summary.title;
       chooseSession(session);
       if (narrow.matches) {
         openPanel("sessions", false);
@@ -265,6 +276,8 @@ function renderSessionList() {
     item.append(button);
     if (selected) {
       button.setAttribute("aria-current", "true");
+    }
+    if (selected && savedIds.has(summary.id)) {
       const actions = node("div", "session-actions");
       actions.append(
         listButton("rename", "이름 변경", () => manageSession(summary, false)),
@@ -507,7 +520,9 @@ async function runTurn(session, request) {
   request.pending = true;
   request.error = "";
   request.filler = thinkingLines[nextThinkingLine];
+  session.updatedAt = Date.now();
   nextThinkingLine = (nextThinkingLine + 1) % thinkingLines.length;
+  renderSessionList();
   if (session === active) {
     setBossPose("thinking");
     renderConversation();
