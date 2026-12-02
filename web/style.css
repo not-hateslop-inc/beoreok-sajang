@@ -40,18 +40,7 @@ button:disabled { cursor: default; opacity: .55; }
 .header-start, .brand { display: flex; align-items: center; }
 .header-start { gap: clamp(14px, 2.4vw, 36px); }
 .brand { gap: 9px; font-size: 1rem; font-weight: 850; letter-spacing: -.035em; white-space: nowrap; }
-.mark {
-  width: 31px;
-  aspect-ratio: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  border-radius: 7px;
-  background: var(--accent);
-}
-.mark i { width: 3px; height: 15px; border-radius: 85% 20%; background: #41221d; transform: rotate(33deg); }
-.mark i:first-child, .mark i:last-child { height: 10px; }
+.brand-icon { width: 32px; height: 32px; display: block; border-radius: 7px; }
 .panel-toggle {
   display: inline-flex;
   align-items: center;
@@ -601,9 +590,7 @@ dialog .chat-error { margin-top: 8px; }
   :root { --header-height: 54px; --section-header-height: 41px; }
   .header-start { display: contents; }
   .brand { gap: 5px; }
-  .mark { width: 25px; }
-  .mark i { height: 12px; }
-  .mark i:first-child, .mark i:last-child { height: 8px; }
+  .brand-icon { width: 25px; height: 25px; }
   .panel-toggle { min-height: 34px; gap: 5px; padding-inline: 7px; font-size: .75rem; }
   .office { background: radial-gradient(ellipse at 50% 45%, #603420, #35221d 48%, #221818 86%); }
   .office::before { background-position: center, 18% center; }

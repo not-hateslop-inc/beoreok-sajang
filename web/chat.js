@@ -296,8 +296,9 @@ function renderSessionList() {
 }
 
 function renderHeading() {
-  heading.textContent = summaries.find(summary => summary.id === active.id)?.title
-    || active.title || "새 대화";
+  const title = summaries.find(summary => summary.id === active.id)?.title || active.title;
+  heading.textContent = title || "새 대화";
+  document.title = title ? title + " | 버럭사장" : "버럭사장 — 사장님께 보고해 봐";
 }
 
 async function refreshList() {

@@ -2,6 +2,7 @@
 
 import logging
 import os
+from html import escape
 from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
@@ -9,7 +10,7 @@ from uuid import UUID
 from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, UUID4
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -145,8 +146,10 @@ async def cache_control(request: Request, call_next):
 
 @app.get("/")
 @app.get("/conversations/{conversation_id:uuid}")
-def chat_page():
-    return FileResponse(APP_DIR / "index.html")
+def chat_page(request: Request):
+    site_url = (os.getenv("BEOREOK_PUBLIC_URL") or str(request.base_url)).rstrip("/")
+    page = (APP_DIR / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(page.replace("__SITE_URL__", escape(site_url, quote=True)))
 
 
 app.mount("/ui", StaticFiles(directory=APP_DIR / "web"), name="ui")
