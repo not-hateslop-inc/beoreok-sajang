@@ -5,6 +5,7 @@
   color: #f8eadd;
   background: #1d1515;
   --header-height: 62px;
+  --section-header-height: 51px;
   --line: #503834;
   --soft-line: #ffffff11;
   --panel: #251b1b;
@@ -153,10 +154,11 @@ button:disabled { cursor: default; opacity: .55; }
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  min-height: 54px;
+  min-height: var(--section-header-height);
   padding: 0 17px;
 }
 .sidebar-header h2 { margin: 0; font-size: 1rem; letter-spacing: -.045em; }
+.history-panel .sidebar-header { border-bottom: 1px solid var(--soft-line); }
 .new-chat {
   margin: 4px 15px 15px;
   min-height: 42px;
@@ -278,7 +280,7 @@ p.muted { margin: 7px 4px; }
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 51px;
+  min-height: var(--section-header-height);
   border-bottom: 1px solid var(--soft-line);
   padding: 0 clamp(16px, 3.2vw, 44px);
 }
@@ -595,14 +597,13 @@ dialog .chat-error { margin-top: 8px; }
   .drawer-open .scrim { opacity: 1; pointer-events: auto; }
 }
 @media (max-width: 620px) {
-  :root { --header-height: 54px; }
+  :root { --header-height: 54px; --section-header-height: 41px; }
   .header-start { display: contents; }
   .brand { gap: 5px; }
   .mark { width: 25px; }
   .mark i { height: 12px; }
   .mark i:first-child, .mark i:last-child { height: 8px; }
   .panel-toggle { min-height: 34px; gap: 5px; padding-inline: 7px; font-size: .75rem; }
-  .office-header { min-height: 41px; }
   .office { background: radial-gradient(ellipse at 50% 45%, #603420, #35221d 48%, #221818 86%); }
   .office::before { background-position: center, 18% center; }
   .scene {
