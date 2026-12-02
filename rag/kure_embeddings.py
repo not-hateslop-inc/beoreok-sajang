@@ -1,5 +1,6 @@
 """KURE-v3 document and query embeddings for local search."""
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -14,15 +15,26 @@ class KureEmbeddings:
         import torch
         from sentence_transformers import SentenceTransformer
 
-        use_mps = torch.backends.mps.is_available()
+        device = os.getenv("BEOREOK_EMBEDDING_DEVICE") or (
+            "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+        )
+        if device not in {"cuda", "mps", "cpu"}:
+            raise ValueError("BEOREOK_EMBEDDING_DEVICE는 cuda, mps, cpu 중 하나여야 합니다.")
+        if device == "cuda" and not torch.cuda.is_available():
+            raise RuntimeError("CUDA GPU에 접근할 수 없습니다.")
+        dtype = torch.float32
+        if device == "mps" or (device == "cuda" and torch.cuda.is_bf16_supported()):
+            dtype = torch.bfloat16
+        elif device == "cuda":
+            dtype = torch.float16
         model_path = str(KURE_MODEL_DIR) if (KURE_MODEL_DIR / "model.safetensors").is_file() else KURE_MODEL
         self.encoder = SentenceTransformer(
             model_path,
             revision=KURE_REVISION,
-            device="mps" if use_mps else "cpu",
+            device=device,
             model_kwargs={
                 "attn_implementation": "sdpa",
-                "torch_dtype": torch.bfloat16 if use_mps else torch.float32,
+                "torch_dtype": dtype,
             },
         )
 

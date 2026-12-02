@@ -2,6 +2,7 @@
 
 import logging
 import os
+from asyncio import to_thread
 from html import escape
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -44,11 +45,25 @@ turn_locks_guard = Lock()
 @asynccontextmanager
 async def lifespan(_app):
     conversations.initialize()
+    if os.getenv("BEOREOK_WARMUP") == "1":
+        from rag.index import SearchIndex
+
+        with SearchIndex() as index:
+            index.stats()
+        await to_thread(chatbot._encoder.query, "서비스 준비")
     yield
 
 
 app = FastAPI(title="버럭사장", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+allowed_hosts = ["127.0.0.1", "localhost"] + [
+    host.strip() for host in os.getenv("BEOREOK_ALLOWED_HOSTS", "").split(",") if host.strip()
+]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+
+
+@app.get("/healthz")
+def health():
+    return {"status": "ok"}
 
 
 class ChatRequest(BaseModel):

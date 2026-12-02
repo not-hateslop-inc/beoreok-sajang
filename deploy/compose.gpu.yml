@@ -1,0 +1,42 @@
+services:
+  app:
+    image: beoreok-sajang:${BEOREOK_RELEASE:?Set BEOREOK_RELEASE}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    user: "${BEOREOK_UID:?Set BEOREOK_UID}:${BEOREOK_GID:?Set BEOREOK_GID}"
+    init: true
+    mem_limit: ${BEOREOK_MEMORY_LIMIT:-10g}
+    cpus: ${BEOREOK_CPUS:-4}
+    gpus:
+      - driver: nvidia
+        device_ids: ["${BEOREOK_GPU_ID:-0}"]
+        capabilities: [gpu]
+    ports:
+      - "127.0.0.1:${BEOREOK_PORT:-8780}:8780"
+    env_file:
+      - ${BEOREOK_HOME:?Set BEOREOK_HOME}/.env
+    environment:
+      BEOREOK_EMBEDDING_DEVICE: cuda
+      BEOREOK_WARMUP: '1'
+      BEOREOK_ALLOWED_HOSTS: ${BEOREOK_DOMAIN:?Set BEOREOK_DOMAIN}
+      BEOREOK_PUBLIC_URL: https://${BEOREOK_DOMAIN:?Set BEOREOK_DOMAIN}
+      BEOREOK_CHAT_DB_PATH: /data/conversations.sqlite3
+      HF_HUB_OFFLINE: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '4'
+    volumes:
+      - ${BEOREOK_HOME}/data:/data
+      - ${BEOREOK_HOME}/rag-data:/app/.rag-data:ro
+      - ${BEOREOK_HOME}/model:/home/app/.cache/beoreok-sajang/kure-v3/model:ro
+    networks:
+      - backend
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+networks:
+  backend:
+    driver: bridge
