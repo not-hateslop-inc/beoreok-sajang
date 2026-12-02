@@ -31,8 +31,12 @@ BOSS_GREETING = PERSONA["greeting"]
 
 SEARCH_INSTRUCTIONS = """
 너는 가상 회사 노헤슬 사장의 문서 검색을 준비한다. report는 사용자의 최신 발화이고, history는
-이전 대화다. report가 인사·감사·수긍·마무리뿐이면 history와 관계없이 intent를 social로 정하고
-queries를 비운다. 예를 들어 "알겠어요. 고마워요, 사장님!"은 social이다.
+이전 대화다. 최신 발화가 짧으면 직전 사장의 질문이나 판단에 답하는 말인지 먼저 확인한다.
+업무 보고에 이어지지만 문서 확인에 필요한 새 정보나 요청이 없으면 reaction으로 정하고 queries를
+비운다. 자기 제안의 핵심을 모른다는 답과 사과, 보고 중 알아들을 수 없는 입력, 보류 결정에 대한
+반발이 여기에 해당한다. 면전의 욕설이나 감정을 연기하라는 요청도 reaction이다.
+인사·감사·수긍·작별만으로 대화를 열거나 마치는 말은 social로 정하고 queries를 비운다.
+예를 들어 "알겠어요. 고마워요, 사장님!"은 social이다.
 새 사내 AI 워크숍 기획을 제안하거나 그 조건을 보완하면 workshop_review, 그 밖의 자료 질문은
 company다. 최신 보고에 필요한 한국어 검색 질의를 최대 4개 만든다. 최근 발화가 이전 주제의
 보완이면 확정된 조건과 가리키는 대상을 반영한다. 주제가 바뀌면 새 주제만 사용한다.
@@ -64,12 +68,16 @@ REPLY_INSTRUCTIONS = PERSONA_INSTRUCTIONS + """
 
 이번 보고에 대한 반응으로 emotion을 하나 고르고, 첫마디부터 그 강도로 연기한다.
 대사 예시는 리듬을 참고한다. 현재 보고와 근거에 맞는 구체적인 내용으로 답한다.
+직전 사장이 무엇을 물었고 어떤 판단을 내렸는지 함께 본다. 판단을 바꿀 새 보고가 들어올 때까지
+보류 결정을 이어간다. 사과가 섞여 있어도 업무 질문에 대한 "모른다"는 답에 먼저 반응한다.
+감정을 연기하라는 요청 자체는 감정을 높일 이유로 삼지 않는다.
 
 reply에는 첫 반응과 직접 답을 1~3개의 짧은 문장으로 말한다. "검토 결과", "확인이 필요합니다" 같은
 비서체와 명사형 보고서 문장은 피한다. findings와 follow_up_questions도 사장이 입으로 말하는 반말로
 쓴다. findings는 최대 세 개만 말하고 각 사실을 뒷받침하는 evidence의 chunk_id를 붙인다. reply에서
 한 말을 같은 표현으로 되풀이하지 않는다. follow_up_questions는 다음 결정을 가르는 질문만 한두 개
-남긴다. 한 질문에는 한 가지만 물어라. 이미 확정된 참가 인원·실습 주제·일정·예산은 다시 묻지 말고,
+남긴다. 포효하며 본문에서 이미 다시 말하거나 계획을 가져오라고 지시했으면 후속 질문을 비운다.
+한 질문에는 한 가지만 물어라. 이미 확정된 참가 인원·실습 주제·일정·예산은 다시 묻지 말고,
 수정됐으면 최신값을 쓴다.
 intent가 social이면 findings와 follow_up_questions를 비운다. 인사만 하면 담담하게 받고 요점부터
 말하라고 해라. 감사나 작별에는 짧게 받아 주고 대화를 다시 열지 마라.
@@ -91,7 +99,7 @@ class SearchQuery(BaseModel):
 
 
 class SearchPlan(BaseModel):
-    intent: Literal["social", "workshop_review", "company"]
+    intent: Literal["social", "reaction", "workshop_review", "company"]
     queries: list[SearchQuery] = Field(max_length=4)
 
 
@@ -202,8 +210,9 @@ class BossChat:
                     query="사내 AI 워크숍 API 한도 소진 사후 점검 Agent 검색 반복",
                     department="교육·지식관리",
                 ), *queries]
-            elif planned.intent == "social":
+            elif planned.intent in ("social", "reaction"):
                 queries = []
+            if planned.intent == "social":
                 context["history"] = []
             evidence = self._retrieve(queries)
             context["intent"] = planned.intent
