@@ -30,9 +30,32 @@ function bursts(reaction) {
 }
 
 let audio;
-let audioEnabled = false;
+let audioEnabled = true;
+const soundPreferenceKey = "beoreok-sound-enabled";
+try {
+  audioEnabled = localStorage.getItem(soundPreferenceKey) !== "false";
+} catch {
+  // Use the default when browser storage is unavailable.
+}
 const voiceBuffers = {};
 const playing = new Set();
+
+function renderSoundSetting() {
+  soundButton.setAttribute("aria-pressed", String(audioEnabled));
+  soundButton.querySelector("b").textContent = audioEnabled ? "켬" : "끔";
+}
+
+async function activateAudio() {
+  if (!audioEnabled) return;
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  audio ||= new Audio();
+  await audio.resume().catch(() => {});
+}
+
+renderSoundSetting();
+document.addEventListener("pointerdown", activateAudio);
+document.addEventListener("keydown", activateAudio);
 
 soundButton.addEventListener("click", async () => {
   if (audioEnabled) {
@@ -44,12 +67,15 @@ soundButton.addEventListener("click", async () => {
       soundButton.querySelector("b").textContent = "사용 불가";
       return;
     }
-    audio ||= new Audio();
-    await audio.resume().catch(() => {});
-    audioEnabled = audio.state === "running";
+    audioEnabled = true;
+    await activateAudio();
   }
-  soundButton.setAttribute("aria-pressed", String(audioEnabled));
-  soundButton.querySelector("b").textContent = audioEnabled ? "켬" : "끔";
+  try {
+    localStorage.setItem(soundPreferenceKey, String(audioEnabled));
+  } catch {
+    // The setting still applies to the current page.
+  }
+  renderSoundSetting();
 });
 
 function stopAudio() {
@@ -91,7 +117,7 @@ function makeRasp(roar) {
 }
 
 function playSound(reaction, offset) {
-  if (!audioEnabled || offset === undefined) return;
+  if (!audioEnabled || audio?.state !== "running" || offset === undefined) return;
   const time = audio.currentTime + offset;
   if (reaction === "hearts") {
     for (const [i,hz] of [660, 880, 1108].entries()) {
